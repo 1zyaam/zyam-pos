@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { checkAccess, placeOrder } from '../../lib/api'
+import { placeOrder } from '../../lib/api'
 
 // Phase 1 shell: demo cart with Ali's Cafe menu (same verified prices as the
 // artifact). When the backend is configured, "Place order" calls place_order()

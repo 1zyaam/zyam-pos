@@ -1205,12 +1205,15 @@ create policy "pos_tables: owner" on public.pos_tables
   for all using (public.fn_is_owner(business_id));
 create policy "orders: owner" on public.orders
   for all using (public.fn_is_owner(business_id));
-create policy "payments: owner" on public.payments
-  for all using (exists (
+-- Payments / KOT are written ONLY by the server functions (place_order,
+-- record_payment) — the client may read its own rows but never insert them,
+-- so a fake "paid" row can never be created from the browser.
+create policy "payments: owner read" on public.payments
+  for select using (exists (
     select 1 from public.orders o
     where o.id = payments.order_id and public.fn_is_owner(o.business_id)));
-create policy "kot_tickets: owner" on public.kot_tickets
-  for all using (exists (
+create policy "kot_tickets: owner read" on public.kot_tickets
+  for select using (exists (
     select 1 from public.orders o
     where o.id = kot_tickets.order_id and public.fn_is_owner(o.business_id)));
 create policy "deals: owner" on public.deals

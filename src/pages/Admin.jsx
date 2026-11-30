@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { adminLogin, isBackendConfigured } from '../lib/supabase'
+import { adminLogin } from '../lib/api'
+import { isBackendConfigured } from '../lib/supabase'
 
 // Master admin panel (Zyam only). Hidden route #admin — there is NO admin
 // button anywhere in the app. Login issues a server-verified session token;
