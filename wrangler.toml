@@ -1,0 +1,11 @@
+# Cloudflare Pages config (Pages reads this for builds triggered from the dashboard
+# when no dashboard build settings are set; dashboard settings win if both exist).
+# Build command: npm run build
+# Output directory: dist
+# Framework preset: Vite
+# Env vars (set in Cloudflare dashboard, never here):
+#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+name = "zyam-pos"
+compatibility_date = "2026-11-30"
+
+[pages]

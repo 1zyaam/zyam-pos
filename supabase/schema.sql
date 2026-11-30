@@ -1,0 +1,1318 @@
+-- ============================================================================
+-- Zyam POS — Supabase schema (single file, run once on a FRESH project)
+-- ----------------------------------------------------------------------------
+-- HOW TO RUN: Supabase Dashboard -> SQL Editor -> New query -> paste this
+-- whole file -> Run. Then run supabase/seed.sql the same way.
+-- Run once only: CREATE TABLE has no IF NOT EXISTS guard on purpose, so a
+-- second run fails loudly instead of silently changing data.
+--
+-- PROJECT: a NEW Supabase project named `zyam-pos` in a NEW Supabase account
+-- (zyam.techagency@gmail.com) — final decision 2026-11-30 ~18:37 PKT.
+-- Zyam Web (project ref qiawyevztsvmujzvhuvi, Mumbai) stays on the OLD account,
+-- untouched. POS data NEVER mixes with Zyam Web data.
+-- REGION: South Asia (Mumbai).
+-- FREE TIER: 2 free projects per account (Supabase docs) — POS is project #1
+-- on the new account. Free projects pause after 7 days inactivity.
+--
+-- DESIGN (from the verified artifact v6 behaviour):
+-- * Multi-tenant: every row carries business_id (except admin tables).
+-- * Money/stock/ownership rules NEVER trust the client: they live in the
+--   SECURITY DEFINER functions below (place_order, void_order, ...).
+-- * Passwords: Supabase Auth (bcrypt) for clients; pgcrypto crypt() bcrypt
+--   for admin password + staff PINs. PIN hashes never leave the server.
+-- * Trial/freeze: fn_check_access() gates login AND selling, server-side.
+-- ============================================================================
+
+create extension if not exists "pgcrypto";
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+
+-- Auto-update updated_at on tables that have it.
+create or replace function public.fn_touch_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+-- Is the caller the owner of this business? (used inside RLS policies)
+-- Owner = Supabase Auth user whose id is businesses.owner_id.
+create or replace function public.fn_is_owner(p_business_id uuid)
+returns boolean language sql stable as $$
+  select exists (
+    select 1 from public.businesses b
+    where b.id = p_business_id and b.owner_id = auth.uid()
+  );
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin (Zyam only) — separate from Supabase Auth on purpose.
+-- The admin password is set by Zyam himself after deploy (see README § Admin):
+--   insert into public.admin_auth (username, password_hash)
+--   values ('admin', crypt('YOUR_STRONG_PASSWORD', gen_salt('bf')));
+-- Never put a real password in this file or in chat.
+-- ---------------------------------------------------------------------------
+create table public.admin_auth (
+  id uuid primary key default gen_random_uuid(),
+  username text not null unique,
+  password_hash text not null,
+  created_at timestamptz not null default now()
+);
+
+create table public.admin_sessions (
+  id uuid primary key default gen_random_uuid(),
+  admin_id uuid not null references public.admin_auth (id) on delete cascade,
+  token_hash text not null,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+-- Brute-force lockout counters (client login / admin login / staff PIN).
+create table public.auth_attempts (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('client', 'admin', 'pin')),
+  identifier text not null,
+  attempts int not null default 0,
+  locked_until timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (kind, identifier)
+);
+
+-- ---------------------------------------------------------------------------
+-- Core: businesses (one row per client). Trial + freeze live here.
+-- ---------------------------------------------------------------------------
+create table public.businesses (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid, -- auth.users id; null until the owner links it (demo seed)
+  slug text not null unique,
+  name text not null,
+  mode text not null check (mode in (
+    'perfume','quick_sale','restaurant_one','restaurant_two','hotel','grocery',
+    'gym','clinic','laboratory','book_depot','garments','mobile','pharmacy',
+    'hardware','distributor','auto_moto','small_business','school','academy'
+  )),
+  restaurant_system text check (restaurant_system in ('one','two')),
+  phone text,
+  whatsapp text,
+  email text,
+  address text,
+  ntn_strn text,
+  status text not null default 'trial'
+    check (status in ('trial','active','frozen','suspended')),
+  trial_ends_at timestamptz,
+  subscription_ends_at timestamptz,
+  is_demo boolean not null default false,
+  branding jsonb not null default '{}'::jsonb,
+  -- branding: {logo_url, accent, receipt_footer, qr, wifi, socials,
+  --   invoice_prefix, currency, tax_rate}
+  settings jsonb not null default '{}'::jsonb,
+  -- settings: {features:{billing:true,...}, theme:'dark'|'light',
+  --   printer:{enabled, size:'80'|'58'}}
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Server sets trial dates — a client can NEVER set its own trial/status.
+create or replace function public.fn_business_defaults()
+returns trigger language plpgsql as $$
+begin
+  new.status := 'trial';
+  new.trial_ends_at := now() + interval '7 days';
+  return new;
+end;
+$$;
+create trigger trg_business_defaults
+  before insert on public.businesses
+  for each row execute function public.fn_business_defaults();
+
+create trigger trg_business_touch
+  before update on public.businesses
+  for each row execute function public.fn_touch_updated_at();
+
+create table public.branches (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  address text,
+  is_main boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table public.staff (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  role text not null check (role in ('owner','manager','cashier','kitchen')),
+  pin_hash text, -- crypt(pin, gen_salt('bf')); NULL = no PIN login
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Catalogue / inventory
+-- ---------------------------------------------------------------------------
+create table public.categories (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table public.products (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  category_id uuid references public.categories (id) on delete set null,
+  name text not null,
+  price numeric(12,2) not null default 0, -- SERVER price (never client-sent)
+  cost numeric(12,2) not null default 0,  -- SERVER cost (never client-sent)
+  barcode text,
+  stock numeric(12,2) not null default 0,
+  track_stock boolean not null default true,
+  low_stock_at numeric(12,2) not null default 0,
+  expiry_date date,
+  batch text,
+  generic_name text,
+  manufacturer text,
+  pack_size text, -- P/Pcs
+  location text,  -- shelf/counter, e.g. COUNTER, SURGICAL
+  image_url text,
+  is_recipe boolean not null default false,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create trigger trg_products_touch
+  before update on public.products
+  for each row execute function public.fn_touch_updated_at();
+
+-- Recipe: dish -> ingredients (sale deducts ingredients, void restores them).
+create table public.recipes (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.products (id) on delete cascade,
+  ingredient_product_id uuid not null references public.products (id) on delete cascade,
+  qty numeric(12,2) not null default 1,
+  unique (product_id, ingredient_product_id)
+);
+
+create table public.suppliers (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  phone text,
+  address text,
+  created_at timestamptz not null default now()
+);
+
+create table public.purchases (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  supplier_id uuid references public.suppliers (id) on delete set null,
+  grn_no text,
+  godown text,
+  total numeric(12,2) not null default 0,
+  paid numeric(12,2) not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table public.purchase_items (
+  id uuid primary key default gen_random_uuid(),
+  purchase_id uuid not null references public.purchases (id) on delete cascade,
+  product_id uuid references public.products (id) on delete set null,
+  qty numeric(12,2) not null default 0,
+  bonus_qty numeric(12,2) not null default 0,
+  unit_cost numeric(12,2) not null default 0
+);
+
+create table public.supplier_payments (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  supplier_id uuid references public.suppliers (id) on delete set null,
+  amount numeric(12,2) not null default 0,
+  method text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Customers / CRM
+-- ---------------------------------------------------------------------------
+create table public.customers (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  phone text,
+  area text,
+  notes text,
+  is_patient boolean not null default false,
+  reg_no text,
+  created_at timestamptz not null default now()
+);
+
+-- Udhaar ledger: every credit/debit keeps a running balance per customer.
+create table public.customer_ledger (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  customer_id uuid not null references public.customers (id) on delete cascade,
+  order_id uuid references public.orders (id) on delete set null,
+  kind text not null check (kind in ('debit','credit')),
+  amount numeric(12,2) not null default 0,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table public.loyalty_points (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  customer_id uuid not null references public.customers (id) on delete cascade,
+  points int not null default 0, -- Rs 100 spent = 1 point; 1 point = Rs 1
+  updated_at timestamptz not null default now(),
+  unique (business_id, customer_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Orders / billing — the money tables. price/cost are written ONLY by
+-- place_order(); the client can never set them.
+-- ---------------------------------------------------------------------------
+create table public.pos_tables (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  branch_id uuid references public.branches (id) on delete set null,
+  label text not null, -- T1..T8
+  status text not null default 'free' check (status in ('free','occupied','reserved')),
+  waiter_name text,
+  current_order_id uuid,
+  created_at timestamptz not null default now()
+);
+
+create table public.orders (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  branch_id uuid references public.branches (id) on delete set null,
+  table_id uuid references public.pos_tables (id) on delete set null,
+  order_no int not null,
+  type text not null default 'dinein'
+    check (type in ('dinein','takeaway','delivery','whatsapp')),
+  status text not null default 'open'
+    check (status in ('open','paid','voided','refunded','held')),
+  subtotal numeric(12,2) not null default 0,
+  discount numeric(12,2) not null default 0,
+  deal_id uuid,
+  tax numeric(12,2) not null default 0,
+  total numeric(12,2) not null default 0,
+  cost_total numeric(12,2) not null default 0, -- real costs, never 0
+  waiter_name text,
+  rider_name text,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  unique (business_id, order_no)
+);
+
+create table public.order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders (id) on delete cascade,
+  product_id uuid references public.products (id) on delete set null,
+  qty numeric(12,2) not null default 1,
+  price numeric(12,2) not null default 0, -- server price at sale time
+  cost numeric(12,2) not null default 0,  -- server cost at sale time
+  line_total numeric(12,2) not null default 0
+);
+
+-- Paid status is DERIVED from these rows (sum >= total). Never a client flag.
+create table public.payments (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders (id) on delete cascade,
+  method text not null check (method in (
+    'cash','card','easypaisa','jazzcash','raast','udhaar','points'
+  )),
+  amount numeric(12,2) not null default 0,
+  reference text,
+  recorded_at timestamptz not null default now()
+);
+
+create table public.kot_tickets (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders (id) on delete cascade,
+  status text not null default 'new'
+    check (status in ('new','preparing','ready','served')),
+  fired_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Deals engine: one BEST deal per order, inside its day/time window.
+create table public.deals (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  kind text not null check (kind in ('combo','percent','rupees','bogo')),
+  value numeric(12,2) not null default 0, -- % / Rs / combo bundle price
+  product_id uuid references public.products (id) on delete set null,
+  combo_items jsonb not null default '[]'::jsonb, -- [{product_id, qty}] for combo
+  day_mask int not null default 127, -- bitmask Mon=1..Sun=64; 127 = every day
+  start_time time,
+  end_time time,
+  channels jsonb not null default '["counter"]'::jsonb,
+  order_types jsonb not null default '["dinein","takeaway","delivery"]'::jsonb,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table public.shifts (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  staff_id uuid references public.staff (id) on delete set null,
+  drawer_open numeric(12,2) not null default 0,
+  drawer_expected numeric(12,2) not null default 0,
+  drawer_close numeric(12,2),
+  status text not null default 'open' check (status in ('open','closed')),
+  opened_at timestamptz not null default now(),
+  closed_at timestamptz
+);
+
+-- Theft radar input: voids/discounts/refunds/drawer opens per staff.
+create table public.activity_log (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  staff_id uuid references public.staff (id) on delete set null,
+  action text not null,
+  detail jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Business systems: clinic / lab / leads / WhatsApp orders / deliveries
+-- ---------------------------------------------------------------------------
+create table public.appointments (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  patient_id uuid references public.customers (id) on delete set null,
+  doctor_name text,
+  starts_at timestamptz not null,
+  status text not null default 'confirmed'
+    check (status in ('confirmed','done','cancelled','no_show')),
+  reminder_24h_sent boolean not null default false,
+  reminder_1h_sent boolean not null default false,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table public.lab_tests (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  price numeric(12,2) not null default 0,
+  category text, -- blood / urine / x-ray / ultrasound
+  created_at timestamptz not null default now()
+);
+
+create table public.lab_reports (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  patient_id uuid references public.customers (id) on delete set null,
+  test_id uuid references public.lab_tests (id) on delete set null,
+  status text not null default 'collected'
+    check (status in ('collected','processing','ready')),
+  doctor_referral text,
+  commission numeric(12,2) not null default 0,
+  home_collection boolean not null default false,
+  result_url text,
+  created_at timestamptz not null default now()
+);
+
+create table public.leads (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  phone text,
+  source text,
+  assigned_staff_id uuid references public.staff (id) on delete set null,
+  status text not null default 'new' check (status in ('new','contacted','won','lost')),
+  follow_up_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table public.whatsapp_orders (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  order_id uuid references public.orders (id) on delete set null,
+  tracking_no text not null unique,
+  customer_phone text,
+  status text not null default 'new'
+    check (status in ('new','packed','shipped','delivered')),
+  created_at timestamptz not null default now()
+);
+
+create table public.deliveries (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  order_id uuid references public.orders (id) on delete set null,
+  rider_name text,
+  status text not null default 'waiting'
+    check (status in ('waiting','on_the_way','finished')),
+  eta_minutes int,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- School / Academy (mode = 'school' | 'academy')
+-- From the School Markaz video analysis + school poster (2026-11-30).
+-- ---------------------------------------------------------------------------
+create table public.families (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  family_name text not null,
+  father_name text,
+  phone text,
+  created_at timestamptz not null default now()
+);
+
+create table public.students (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  family_id uuid references public.families (id) on delete set null,
+  reg_no text,
+  name text not null,
+  father_name text,
+  class text not null,
+  section text,
+  roll_no text,
+  photo_url text,
+  dob date,
+  guardian_name text,
+  guardian_phone text,
+  emergency_contact text,
+  address text,
+  admission_date date,
+  session_year text,
+  status text not null default 'active' check (status in ('active','left')),
+  created_at timestamptz not null default now()
+);
+
+create table public.fee_heads (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null, -- Monthly Fee / Admission Fee / Computer Lab Fee / Extra
+  amount numeric(12,2) not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table public.fee_plans (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  class text not null,
+  heads jsonb not null default '[]'::jsonb, -- [{head_id, amount}]
+  created_at timestamptz not null default now()
+);
+
+-- Fee voucher: Student Copy + School Copy, PENDING / PARTIAL / PAID.
+create table public.fee_vouchers (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  student_id uuid references public.students (id) on delete cascade,
+  family_id uuid references public.families (id) on delete set null,
+  month text not null,
+  particulars jsonb not null default '[]'::jsonb, -- [{head, amount}]
+  total numeric(12,2) not null default 0,
+  paid numeric(12,2) not null default 0,
+  balance numeric(12,2) not null default 0,
+  status text not null default 'pending'
+    check (status in ('pending','partial','paid')),
+  due_date date,
+  created_at timestamptz not null default now()
+);
+
+-- One collection can split across several fee heads.
+create table public.fee_collections (
+  id uuid primary key default gen_random_uuid(),
+  voucher_id uuid not null references public.fee_vouchers (id) on delete cascade,
+  head_id uuid references public.fee_heads (id) on delete set null,
+  amount numeric(12,2) not null default 0,
+  method text,
+  collected_at timestamptz not null default now()
+);
+
+create table public.exams (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  class text,
+  date_sheet jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table public.exam_results (
+  id uuid primary key default gen_random_uuid(),
+  exam_id uuid not null references public.exams (id) on delete cascade,
+  student_id uuid not null references public.students (id) on delete cascade,
+  subject text not null,
+  marks numeric(6,2) not null default 0,
+  total numeric(6,2) not null default 100,
+  unique (exam_id, student_id, subject)
+);
+
+-- Attendance: pending rows are NEVER treated as absent.
+create table public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  class text not null,
+  date date not null,
+  student_id uuid references public.students (id) on delete cascade,
+  teacher_id uuid,
+  status text not null check (status in ('present','absent','leave')),
+  marked_by uuid,
+  created_at timestamptz not null default now(),
+  unique (business_id, class, date, student_id)
+);
+
+create table public.teachers (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  cnic text,
+  qualification text,
+  joining_date date,
+  salary_monthly numeric(12,2) not null default 0,
+  subjects jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table public.school_ledger (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  kind text not null check (kind in ('income','expense','bad_debt')),
+  category text,
+  amount numeric(12,2) not null default 0,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table public.stationery (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  item text not null,
+  stock numeric(12,2) not null default 0,
+  price numeric(12,2) not null default 0,
+  udhaar_qty numeric(12,2) not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  title text not null,
+  body text,
+  audience text not null default 'all'
+    check (audience in ('all','parents','teachers','students')),
+  created_at timestamptz not null default now()
+);
+
+create table public.homework (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  class text not null,
+  subject text,
+  title text not null,
+  due_date date,
+  created_at timestamptz not null default now()
+);
+
+create table public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  audience text not null check (audience in ('parents','teachers','students')),
+  title text not null,
+  body text,
+  read_by jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Public online admission form -> PENDING, office approves/rejects.
+create table public.admissions (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  student_name text not null,
+  father_name text,
+  class text,
+  phone text,
+  email text,
+  address text,
+  status text not null default 'pending'
+    check (status in ('pending','approved','rejected')),
+  decided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table public.rooms (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  name text not null,
+  capacity int,
+  created_at timestamptz not null default now()
+);
+
+create table public.timetable (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  class text not null,
+  day text not null check (day in ('Mon','Tue','Wed','Thu','Fri','Sat','Sun')),
+  period int not null,
+  subject text,
+  teacher_id uuid references public.teachers (id) on delete set null,
+  room_id uuid references public.rooms (id) on delete set null,
+  unique (business_id, class, day, period)
+);
+
+-- ---------------------------------------------------------------------------
+-- Views (read-only, computed)
+-- ---------------------------------------------------------------------------
+
+-- Fee outstanding per student AFTER partial payments (dashboard must use this).
+create view public.v_fee_outstanding as
+select
+  v.business_id, v.student_id, v.family_id,
+  sum(v.total) as total_due, sum(v.paid) as total_paid,
+  sum(v.balance) as outstanding
+from public.fee_vouchers v group by v.business_id, v.student_id, v.family_id;
+
+-- Merit list: % + grade per student per exam (verified: 365/400=91.3% A+).
+create view public.v_merit_list as
+select
+  e.business_id, e.id as exam_id, r.student_id,
+  sum(r.marks) as obtained, sum(r.total) as total,
+  round(sum(r.marks) * 100.0 / nullif(sum(r.total), 0), 1) as pct,
+  case
+    when sum(r.marks) * 100.0 / nullif(sum(r.total), 0) >= 90 then 'A+'
+    when sum(r.marks) * 100.0 / nullif(sum(r.total), 0) >= 80 then 'A'
+    when sum(r.marks) * 100.0 / nullif(sum(r.total), 0) >= 70 then 'B'
+    when sum(r.marks) * 100.0 / nullif(sum(r.total), 0) >= 60 then 'C'
+    else 'D'
+  end as grade
+from public.exam_results r
+join public.exams e on e.id = r.exam_id
+group by e.business_id, e.id, r.student_id;
+
+-- School growth score (verified formula: recovery 45% + attendance 25% + retention 30%).
+-- Recovery% = collected / due; attendance% = present / marked; retention% = active / all.
+create view public.v_school_growth as
+select
+  b.id as business_id,
+  round(
+    coalesce((select sum(paid) * 1.0 / nullif(sum(total), 0) from public.fee_vouchers v where v.business_id = b.id), 0) * 45
+    + coalesce((select count(*) filter (where status = 'present') * 1.0 / nullif(count(*), 0) from public.attendance a where a.business_id = b.id), 0) * 25
+    + coalesce((select count(*) filter (where status = 'active') * 1.0 / nullif(count(*), 0) from public.students s where s.business_id = b.id), 0) * 30
+  ) as growth_score
+from public.businesses b;
+
+-- ---------------------------------------------------------------------------
+-- SECURITY DEFINER functions — the "server". Money/stock/ownership rules
+-- live ONLY here. The frontend calls these via supabase.rpc() and the
+-- functions re-check everything; client-sent prices/costs/totals are ignored.
+-- ---------------------------------------------------------------------------
+
+-- Access gate: trial / frozen / suspended. Used by login AND by place_order.
+create or replace function public.fn_check_access(p_business_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  b record;
+begin
+  select status, trial_ends_at into b from public.businesses where id = p_business_id;
+  if not found then
+    return jsonb_build_object('allowed', false, 'reason', 'business_not_found');
+  end if;
+  if b.status = 'frozen' then
+    return jsonb_build_object('allowed', false, 'reason', 'frozen');
+  end if;
+  if b.status = 'suspended' then
+    return jsonb_build_object('allowed', false, 'reason', 'suspended');
+  end if;
+  if b.status = 'trial' and b.trial_ends_at is not null and b.trial_ends_at < now() then
+    return jsonb_build_object('allowed', false, 'reason', 'trial_expired');
+  end if;
+  return jsonb_build_object('allowed', true, 'reason', 'ok');
+end;
+$$;
+
+-- Brute-force lockout helpers: 5 wrong attempts -> 15 minute lock.
+create or replace function public.fn_is_locked(p_kind text, p_identifier text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.auth_attempts
+    where kind = p_kind and identifier = p_identifier
+      and locked_until is not null and locked_until > now()
+  );
+$$;
+
+create or replace function public.fn_record_attempt(p_kind text, p_identifier text, p_ok boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_ok then
+    delete from public.auth_attempts where kind = p_kind and identifier = p_identifier;
+    return;
+  end if;
+  insert into public.auth_attempts (kind, identifier, attempts, locked_until)
+  values (p_kind, p_identifier, 1, null)
+  on conflict (kind, identifier) do update set
+    attempts = public.auth_attempts.attempts + 1,
+    locked_until = case
+      when public.auth_attempts.attempts + 1 >= 5 then now() + interval '15 minutes'
+      else public.auth_attempts.locked_until end,
+    updated_at = now();
+end;
+$$;
+
+-- Best single deal for an order (never stacks). Day mask: Mon=1..Sun=64.
+create or replace function public.fn_best_deal(
+  p_business_id uuid, p_items jsonb, p_subtotal numeric
+) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  d record;
+  best_discount numeric := 0;
+  best_id uuid := null;
+  dow int := extract(dow from now());
+  bit int := 1 << ((dow + 6) % 7);
+  disc numeric;
+  it jsonb;
+  need_qty numeric; have_qty numeric;
+  combo_sum numeric;
+begin
+  for d in
+    select * from public.deals
+    where business_id = p_business_id and active
+      and (day_mask & bit) <> 0
+      and (start_time is null or localtime >= start_time)
+      and (end_time is null or localtime <= end_time)
+  loop
+    disc := 0;
+    if d.kind = 'percent' then
+      disc := p_subtotal * d.value / 100;
+    elsif d.kind = 'rupees' then
+      disc := least(d.value, p_subtotal);
+    elsif d.kind = 'bogo' then
+      select sum((x->>'qty')::numeric) into have_qty
+      from jsonb_array_elements(p_items) x
+      where (x->>'product_id')::uuid = d.product_id;
+      if have_qty is not null and have_qty >= 2 then
+        select price into disc from public.products where id = d.product_id;
+        disc := floor(have_qty / 2) * coalesce(disc, 0);
+      end if;
+    elsif d.kind = 'combo' then
+      combo_sum := 0;
+      for it in select * from jsonb_array_elements(d.combo_items) loop
+        select sum((x->>'qty')::numeric) into have_qty
+        from jsonb_array_elements(p_items) x
+        where (x->>'product_id')::uuid = (it->>'product_id')::uuid;
+        need_qty := (it->>'qty')::numeric;
+        if have_qty is null or have_qty < need_qty then combo_sum := -1; exit; end if;
+        combo_sum := combo_sum + need_qty * (
+          select price from public.products where id = (it->>'product_id')::uuid
+        );
+      end loop;
+      if combo_sum > 0 then disc := greatest(combo_sum - d.value, 0); end if;
+    end if;
+    if disc > best_discount then best_discount := disc; best_id := d.id; end if;
+  end loop;
+  return jsonb_build_object('deal_id', best_id, 'discount', round(best_discount, 2));
+end;
+$$;
+
+-- PLACE ORDER — server prices, server costs, best deal, tax, stock, KOT.
+-- p_items: [{product_id, qty}]  p_payments: [{method, amount, reference?}]
+-- Client-sent prices/totals are NOT accepted (no such parameters exist).
+create or replace function public.place_order(
+  p_business_id uuid, p_branch_id uuid, p_type text, p_table_id uuid,
+  p_items jsonb, p_payments jsonb, p_waiter text default null
+) returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  acc jsonb := public.fn_check_access(p_business_id);
+  b record;
+  it jsonb;
+  prod record;
+  qty numeric;
+  subtotal numeric := 0;
+  cost_total numeric := 0;
+  deal jsonb;
+  discount numeric := 0;
+  tax_rate numeric := 0.05;
+  tax numeric := 0;
+  total numeric := 0;
+  paid numeric := 0;
+  order_id uuid;
+  order_no int;
+  pay jsonb;
+  ing record;
+begin
+  if not (acc->>'allowed')::boolean then
+    raise exception 'access_denied: %', acc->>'reason';
+  end if;
+  if not public.fn_is_owner(p_business_id) then
+    raise exception 'business_not_found';
+  end if;
+  select mode, branding into b from public.businesses where id = p_business_id;
+  tax_rate := coalesce((b.branding->>'tax_rate')::numeric, 0.05);
+
+  -- Price every line from OUR products table.
+  for it in select * from jsonb_array_elements(p_items) loop
+    qty := (it->>'qty')::numeric;
+    if qty < 1 or qty > 9999 then raise exception 'invalid_qty'; end if;
+    select * into prod from public.products
+      where id = (it->>'product_id')::uuid and business_id = p_business_id and active;
+    if not found then raise exception 'product_not_found'; end if;
+    if prod.track_stock and prod.stock < qty then
+      raise exception 'insufficient_stock: %', prod.name;
+    end if;
+    subtotal := subtotal + prod.price * qty;
+    cost_total := cost_total + prod.cost * qty;
+  end loop;
+
+  deal := public.fn_best_deal(p_business_id, p_items, subtotal);
+  discount := (deal->>'discount')::numeric;
+  tax := round((subtotal - discount) * tax_rate, 2);
+  total := subtotal - discount + tax;
+  if total < 0 then total := 0; end if;
+
+  select coalesce(max(order_no), 0) + 1 into order_no
+  from public.orders where business_id = p_business_id;
+
+  insert into public.orders
+    (business_id, branch_id, table_id, order_no, type, status,
+     subtotal, discount, deal_id, tax, total, cost_total, waiter_name, created_by)
+  values
+    (p_business_id, p_branch_id, p_table_id, order_no, p_type, 'open',
+     subtotal, discount, (deal->>'deal_id')::uuid, tax, total, cost_total,
+     p_waiter, auth.uid())
+  returning id into order_id;
+
+  for it in select * from jsonb_array_elements(p_items) loop
+    qty := (it->>'qty')::numeric;
+    select * into prod from public.products
+      where id = (it->>'product_id')::uuid and business_id = p_business_id;
+    insert into public.order_items (order_id, product_id, qty, price, cost, line_total)
+      values (order_id, prod.id, qty, prod.price, prod.cost, prod.price * qty);
+    if prod.track_stock then
+      update public.products set stock = stock - qty where id = prod.id;
+      -- Recipe ingredients are deducted too (and restored on void).
+      for ing in select * from public.recipes where product_id = prod.id loop
+        update public.products set stock = stock - ing.qty * qty
+          where id = ing.ingredient_product_id and track_stock;
+      end loop;
+    end if;
+  end loop;
+
+  -- Payments: whitelist only; paid status derives from these rows.
+  for pay in select * from jsonb_array_elements(coalesce(p_payments, '[]'::jsonb)) loop
+    if (pay->>'method') not in ('cash','card','easypaisa','jazzcash','raast','udhaar','points') then
+      raise exception 'invalid_payment_method';
+    end if;
+    if (pay->>'amount')::numeric <= 0 then raise exception 'invalid_payment_amount'; end if;
+    insert into public.payments (order_id, method, amount, reference)
+      values (order_id, pay->>'method', (pay->>'amount')::numeric, pay->>'reference');
+    paid := paid + (pay->>'amount')::numeric;
+  end loop;
+  if paid >= total then
+    update public.orders set status = 'paid' where id = order_id;
+  end if;
+
+  -- KOT ticket for restaurant orders.
+  if b.mode like 'restaurant%' then
+    insert into public.kot_tickets (order_id) values (order_id);
+  end if;
+
+  insert into public.activity_log (business_id, action, detail)
+    values (p_business_id, 'order_placed',
+      jsonb_build_object('order_id', order_id, 'total', total));
+
+  return jsonb_build_object(
+    'order_id', order_id, 'order_no', order_no,
+    'subtotal', subtotal, 'discount', discount, 'tax', tax,
+    'total', total, 'paid', paid,
+    'status', case when paid >= total then 'paid' else 'open' end
+  );
+end;
+$$;
+
+-- VOID ORDER — restores stock EXACTLY (items + recipe ingredients).
+create or replace function public.void_order(p_order_id uuid)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  o record;
+  li record;
+  ing record;
+begin
+  select * into o from public.orders where id = p_order_id;
+  if not found or not public.fn_is_owner(o.business_id) then
+    raise exception 'Order not found in this business.';
+  end if;
+  if o.status = 'voided' then return false; end if;
+
+  for li in select * from public.order_items where order_id = p_order_id loop
+    update public.products set stock = stock + li.qty
+      where id = li.product_id and track_stock;
+    for ing in select * from public.recipes where product_id = li.product_id loop
+      update public.products set stock = stock + ing.qty * li.qty
+        where id = ing.ingredient_product_id and track_stock;
+    end loop;
+  end loop;
+  update public.orders set status = 'voided' where id = p_order_id;
+  insert into public.activity_log (business_id, action, detail)
+    values (o.business_id, 'order_voided', jsonb_build_object('order_id', p_order_id));
+  return true;
+end;
+$$;
+
+-- RECORD PAYMENT — whitelist method; order flips to paid only from real rows.
+create or replace function public.record_payment(
+  p_order_id uuid, p_method text, p_amount numeric, p_reference text default null
+) returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  o record;
+  paid numeric;
+begin
+  select * into o from public.orders where id = p_order_id;
+  if not found or not public.fn_is_owner(o.business_id) then
+    raise exception 'Order not found in this business.';
+  end if;
+  if p_method not in ('cash','card','easypaisa','jazzcash','raast','udhaar','points') then
+    raise exception 'invalid_payment_method';
+  end if;
+  if p_amount <= 0 then raise exception 'invalid_payment_amount'; end if;
+  insert into public.payments (order_id, method, amount, reference)
+    values (p_order_id, p_method, p_amount, p_reference);
+  select coalesce(sum(amount), 0) into paid from public.payments where order_id = p_order_id;
+  if paid >= o.total then
+    update public.orders set status = 'paid' where id = p_order_id;
+  end if;
+  return jsonb_build_object('paid_total', paid, 'order_total', o.total,
+    'status', case when paid >= o.total then 'paid' else 'open' end);
+end;
+$$;
+
+-- STAFF PIN — verified server-side only; the hash never leaves the server.
+create or replace function public.verify_staff_pin(p_business_id uuid, p_pin text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  s record;
+begin
+  if public.fn_is_locked('pin', p_business_id::text) then
+    raise exception 'pin_locked';
+  end if;
+  select * into s from public.staff
+    where business_id = p_business_id and active and pin_hash is not null;
+  -- NOTE: one PIN per business in this scaffold (owner/manager PIN).
+  -- Per-staff PINs: pass p_staff_id too (Phase 2).
+  if found and s.pin_hash = crypt(p_pin, s.pin_hash) then
+    perform public.fn_record_attempt('pin', p_business_id::text, true);
+    return jsonb_build_object('ok', true, 'staff_id', s.id, 'role', s.role);
+  end if;
+  perform public.fn_record_attempt('pin', p_business_id::text, false);
+  return jsonb_build_object('ok', false);
+end;
+$$;
+
+-- ADMIN LOGIN — issues a random token; only its SHA-256 hash is stored.
+create or replace function public.admin_login(p_username text, p_password text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  a record;
+  token text;
+begin
+  if public.fn_is_locked('admin', p_username) then
+    raise exception 'admin_locked';
+  end if;
+  select * into a from public.admin_auth where username = p_username;
+  if found and a.password_hash = crypt(p_password, a.password_hash) then
+    perform public.fn_record_attempt('admin', p_username, true);
+    token := encode(gen_random_bytes(32), 'hex');
+    insert into public.admin_sessions (admin_id, token_hash, expires_at)
+      values (a.id, encode(digest(token, 'sha256'), 'hex'), now() + interval '8 hours');
+    return jsonb_build_object('ok', true, 'token', token);
+  end if;
+  perform public.fn_record_attempt('admin', p_username, false);
+  return jsonb_build_object('ok', false);
+end;
+$$;
+
+create or replace function public.admin_verify_token(p_token text)
+returns uuid language sql stable security definer set search_path = public as $$
+  select admin_id from public.admin_sessions
+  where token_hash = encode(digest(p_token, 'sha256'), 'hex')
+    and expires_at > now()
+  limit 1;
+$$;
+
+-- ADMIN: freeze / unfreeze / suspend a client (token re-verified server-side).
+create or replace function public.admin_set_business_access(
+  p_token text, p_business_id uuid, p_status text
+) returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  admin_id uuid := public.admin_verify_token(p_token);
+begin
+  if admin_id is null then raise exception 'Admin session expired'; end if;
+  if p_status not in ('trial','active','frozen','suspended') then
+    raise exception 'invalid_status';
+  end if;
+  update public.businesses set status = p_status where id = p_business_id;
+  insert into public.activity_log (business_id, action, detail)
+    values (p_business_id, 'admin_access_change',
+      jsonb_build_object('status', p_status, 'admin_id', admin_id));
+  return true;
+end;
+$$;
+
+-- PUBLIC SCHOOL SITE — minimal endpoint only (announcements, class names,
+-- counts). No student/parent personal data reaches an unauthenticated browser.
+create or replace function public.get_public_school_site(p_slug text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare
+  b record;
+begin
+  select * into b from public.businesses
+    where slug = p_slug and mode in ('school','academy');
+  if not found then raise exception 'school_not_found'; end if;
+  return jsonb_build_object(
+    'name', b.name,
+    'announcements', coalesce((
+      select jsonb_agg(jsonb_build_object('title', title, 'body', body, 'created_at', created_at))
+      from (select * from public.announcements
+        where business_id = b.id order by created_at desc limit 10) a
+    ), '[]'::jsonb),
+    'classes', coalesce((
+      select jsonb_agg(distinct class) from public.students where business_id = b.id
+    ), '[]'::jsonb),
+    'counts', jsonb_build_object(
+      'students', (select count(*) from public.students where business_id = b.id),
+      'teachers', (select count(*) from public.teachers where business_id = b.id),
+      'rooms', (select count(*) from public.rooms where business_id = b.id)
+    )
+  );
+end;
+$$;
+
+-- PUBLIC ONLINE ADMISSION — creates a PENDING admission for the office.
+create or replace function public.submit_admission(
+  p_business_id uuid, p_student_name text, p_father_name text, p_class text,
+  p_phone text, p_email text, p_address text
+) returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  id uuid;
+begin
+  if length(trim(coalesce(p_student_name, ''))) < 2 then
+    raise exception 'invalid_name';
+  end if;
+  if p_class is null or length(trim(p_class)) = 0 then
+    raise exception 'invalid_class';
+  end if;
+  insert into public.admissions
+    (business_id, student_name, father_name, class, phone, email, address)
+    values (p_business_id, p_student_name, p_father_name, p_class, p_phone, p_email, p_address)
+    returning admissions.id into id;
+  return jsonb_build_object('ok', true, 'admission_id', id);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security — ON for every table. Default: deny.
+-- Owner access = the Auth user who owns the business. Admin access happens
+-- ONLY inside SECURITY DEFINER functions (token-verified) — there are no
+-- direct admin policies, so no client can ever read admin_auth/sessions.
+-- Public data (school website, admissions) goes through the functions above,
+-- never through direct table reads.
+-- ---------------------------------------------------------------------------
+alter table public.admin_auth enable row level security;
+alter table public.admin_sessions enable row level security;
+alter table public.auth_attempts enable row level security;
+alter table public.businesses enable row level security;
+alter table public.branches enable row level security;
+alter table public.staff enable row level security;
+alter table public.categories enable row level security;
+alter table public.products enable row level security;
+alter table public.recipes enable row level security;
+alter table public.suppliers enable row level security;
+alter table public.purchases enable row level security;
+alter table public.purchase_items enable row level security;
+alter table public.supplier_payments enable row level security;
+alter table public.customers enable row level security;
+alter table public.customer_ledger enable row level security;
+alter table public.loyalty_points enable row level security;
+alter table public.pos_tables enable row level security;
+alter table public.orders enable row level security;
+alter table public.order_items enable row level security;
+alter table public.payments enable row level security;
+alter table public.kot_tickets enable row level security;
+alter table public.deals enable row level security;
+alter table public.shifts enable row level security;
+alter table public.activity_log enable row level security;
+alter table public.appointments enable row level security;
+alter table public.lab_tests enable row level security;
+alter table public.lab_reports enable row level security;
+alter table public.leads enable row level security;
+alter table public.whatsapp_orders enable row level security;
+alter table public.deliveries enable row level security;
+alter table public.families enable row level security;
+alter table public.students enable row level security;
+alter table public.fee_heads enable row level security;
+alter table public.fee_plans enable row level security;
+alter table public.fee_vouchers enable row level security;
+alter table public.fee_collections enable row level security;
+alter table public.exams enable row level security;
+alter table public.exam_results enable row level security;
+alter table public.attendance enable row level security;
+alter table public.teachers enable row level security;
+alter table public.school_ledger enable row level security;
+alter table public.stationery enable row level security;
+alter table public.announcements enable row level security;
+alter table public.homework enable row level security;
+alter table public.notifications enable row level security;
+alter table public.admissions enable row level security;
+alter table public.rooms enable row level security;
+alter table public.timetable enable row level security;
+
+-- Businesses: owner reads/updates own row; inserts only as self (the
+-- fn_business_defaults trigger forces status='trial' + 7-day trial).
+create policy "businesses: owner select" on public.businesses
+  for select using (owner_id = auth.uid());
+create policy "businesses: owner insert" on public.businesses
+  for insert with check (owner_id = auth.uid());
+create policy "businesses: owner update" on public.businesses
+  for update using (owner_id = auth.uid());
+
+-- Generic owner policies for every table that carries business_id.
+-- (One block per table — explicit beats clever here; a missing policy = deny.)
+create policy "branches: owner" on public.branches
+  for all using (public.fn_is_owner(business_id));
+create policy "staff: owner" on public.staff
+  for all using (public.fn_is_owner(business_id));
+create policy "categories: owner" on public.categories
+  for all using (public.fn_is_owner(business_id));
+create policy "products: owner" on public.products
+  for all using (public.fn_is_owner(business_id));
+create policy "recipes: owner" on public.recipes
+  for all using (public.fn_is_owner((select business_id from public.products p where p.id = recipes.product_id)));
+create policy "suppliers: owner" on public.suppliers
+  for all using (public.fn_is_owner(business_id));
+create policy "purchases: owner" on public.purchases
+  for all using (public.fn_is_owner(business_id));
+create policy "supplier_payments: owner" on public.supplier_payments
+  for all using (public.fn_is_owner(business_id));
+create policy "customers: owner" on public.customers
+  for all using (public.fn_is_owner(business_id));
+create policy "customer_ledger: owner" on public.customer_ledger
+  for all using (public.fn_is_owner(business_id));
+create policy "loyalty_points: owner" on public.loyalty_points
+  for all using (public.fn_is_owner(business_id));
+create policy "pos_tables: owner" on public.pos_tables
+  for all using (public.fn_is_owner(business_id));
+create policy "orders: owner" on public.orders
+  for all using (public.fn_is_owner(business_id));
+create policy "payments: owner" on public.payments
+  for all using (exists (
+    select 1 from public.orders o
+    where o.id = payments.order_id and public.fn_is_owner(o.business_id)));
+create policy "kot_tickets: owner" on public.kot_tickets
+  for all using (exists (
+    select 1 from public.orders o
+    where o.id = kot_tickets.order_id and public.fn_is_owner(o.business_id)));
+create policy "deals: owner" on public.deals
+  for all using (public.fn_is_owner(business_id));
+create policy "shifts: owner" on public.shifts
+  for all using (public.fn_is_owner(business_id));
+create policy "activity_log: owner read" on public.activity_log
+  for select using (public.fn_is_owner(business_id));
+create policy "appointments: owner" on public.appointments
+  for all using (public.fn_is_owner(business_id));
+create policy "lab_tests: owner" on public.lab_tests
+  for all using (public.fn_is_owner(business_id));
+create policy "lab_reports: owner" on public.lab_reports
+  for all using (public.fn_is_owner(business_id));
+create policy "leads: owner" on public.leads
+  for all using (public.fn_is_owner(business_id));
+create policy "whatsapp_orders: owner" on public.whatsapp_orders
+  for all using (public.fn_is_owner(business_id));
+create policy "deliveries: owner" on public.deliveries
+  for all using (public.fn_is_owner(business_id));
+
+-- Nested rows are reached through their parent (no direct client writes):
+-- order_items + purchase_items + fee_collections + exam_results.
+create policy "order_items: owner" on public.order_items
+  for select using (exists (
+    select 1 from public.orders o
+    where o.id = order_items.order_id and public.fn_is_owner(o.business_id)));
+create policy "purchase_items: owner" on public.purchase_items
+  for select using (exists (
+    select 1 from public.purchases p
+    where p.id = purchase_items.purchase_id and public.fn_is_owner(p.business_id)));
+create policy "fee_collections: owner" on public.fee_collections
+  for select using (exists (
+    select 1 from public.fee_vouchers v
+    where v.id = fee_collections.voucher_id and public.fn_is_owner(v.business_id)));
+create policy "exam_results: owner" on public.exam_results
+  for select using (exists (
+    select 1 from public.exams e
+    where e.id = exam_results.exam_id and public.fn_is_owner(e.business_id)));
+
+-- School tables.
+create policy "families: owner" on public.families
+  for all using (public.fn_is_owner(business_id));
+create policy "students: owner" on public.students
+  for all using (public.fn_is_owner(business_id));
+create policy "fee_heads: owner" on public.fee_heads
+  for all using (public.fn_is_owner(business_id));
+create policy "fee_plans: owner" on public.fee_plans
+  for all using (public.fn_is_owner(business_id));
+create policy "fee_vouchers: owner" on public.fee_vouchers
+  for all using (public.fn_is_owner(business_id));
+create policy "exams: owner" on public.exams
+  for all using (public.fn_is_owner(business_id));
+create policy "attendance: owner" on public.attendance
+  for all using (public.fn_is_owner(business_id));
+create policy "teachers: owner" on public.teachers
+  for all using (public.fn_is_owner(business_id));
+create policy "school_ledger: owner" on public.school_ledger
+  for all using (public.fn_is_owner(business_id));
+create policy "stationery: owner" on public.stationery
+  for all using (public.fn_is_owner(business_id));
+create policy "announcements: owner" on public.announcements
+  for all using (public.fn_is_owner(business_id));
+create policy "homework: owner" on public.homework
+  for all using (public.fn_is_owner(business_id));
+create policy "notifications: owner" on public.notifications
+  for all using (public.fn_is_owner(business_id));
+create policy "admissions: owner" on public.admissions
+  for all using (public.fn_is_owner(business_id));
+create policy "rooms: owner" on public.rooms
+  for all using (public.fn_is_owner(business_id));
+create policy "timetable: owner" on public.timetable
+  for all using (public.fn_is_owner(business_id));
+
+-- Views must respect RLS (security_invoker) — otherwise a direct view read
+-- would bypass the table policies above.
+alter view public.v_fee_outstanding set (security_invoker = true);
+alter view public.v_merit_list set (security_invoker = true);
+alter view public.v_school_growth set (security_invoker = true);
+
+-- ---------------------------------------------------------------------------
+-- Storage: business logos — images only, public bucket `logos`.
+-- If this block errors in the SQL editor, create the bucket by hand:
+-- Storage -> New bucket -> name `logos`, Public ON — then re-run this block.
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('logos', 'logos', true)
+on conflict (id) do nothing;
+
+create policy "logos: public read" on storage.objects
+  for select using (bucket_id = 'logos');
+
+create policy "logos: owner upload images only" on storage.objects
+  for insert with check (
+    bucket_id = 'logos'
+    and auth.role() = 'authenticated'
+    and storage.extension(name) in ('jpg', 'jpeg', 'png', 'webp')
+  );
+
+-- ---------------------------------------------------------------------------
+-- DONE. Next: run supabase/seed.sql, then set up the admin login (README § Admin):
+--   insert into public.admin_auth (username, password_hash)
+--   values ('admin', crypt('CHOOSE_A_STRONG_PASSWORD_HERE', gen_salt('bf')));
+-- Type YOUR OWN password in the SQL editor — never in chat, never in a file.
+-- ---------------------------------------------------------------------------

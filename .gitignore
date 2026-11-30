@@ -1,0 +1,8 @@
+# Zyam POS — never commit secrets. .env holds the Supabase anon key (public-safe
+# with RLS) but still stays out of git by rule; service_role key NEVER goes here.
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+.DS_Store
