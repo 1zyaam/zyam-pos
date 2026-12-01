@@ -19,6 +19,24 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Manrope", "Inter", ui-sans-serif, system-ui, sans-serif;
   --ease-pos: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-up: fade-up 0.6s var(--ease-pos) both;
+  --animate-drift-slow: drift 18s ease-in-out infinite alternate;
+  --animate-drift-slower: drift 26s ease-in-out infinite alternate-reverse;
+}
+
+/* Login screens: gentle entrance + slow ambient drift (no bounce / spin / flash). */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(40px, -28px, 0) scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up, .animate-drift-slow, .animate-drift-slower { animation: none !important; }
 }
 
 html {
