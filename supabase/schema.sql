@@ -38,17 +38,9 @@ begin
 end;
 $$;
 
--- Is the caller the owner of this business? (used inside RLS policies)
--- Owner = Supabase Auth user whose id is businesses.owner_id.
-create or replace function public.fn_is_owner(p_business_id uuid)
-returns boolean language sql stable as $$
-  select exists (
-    select 1 from public.businesses b
-    where b.id = p_business_id and b.owner_id = auth.uid()
-  );
-$$;
-
--- ---------------------------------------------------------------------------
+-- Helpers (table-independent only — anything that references a table must be
+-- defined AFTER that table is created; LANGUAGE SQL functions are validated
+-- at CREATE time, so a forward reference fails the whole file).
 -- Admin (Zyam only) — separate from Supabase Auth on purpose.
 -- The admin password is set by Zyam himself after deploy (see README § Admin):
 --   insert into public.admin_auth (username, password_hash)
@@ -131,6 +123,18 @@ create trigger trg_business_defaults
 create trigger trg_business_touch
   before update on public.businesses
   for each row execute function public.fn_touch_updated_at();
+
+-- Is the caller the owner of this business? (used inside RLS policies)
+-- Owner = Supabase Auth user whose id is businesses.owner_id.
+-- Defined HERE (after businesses) on purpose: LANGUAGE SQL functions are
+-- validated at CREATE time, so this must come after the table exists.
+create or replace function public.fn_is_owner(p_business_id uuid)
+returns boolean language sql stable as $$
+  select exists (
+    select 1 from public.businesses b
+    where b.id = p_business_id and b.owner_id = auth.uid()
+  );
+$$;
 
 create table public.branches (
   id uuid primary key default gen_random_uuid(),
@@ -251,27 +255,6 @@ create table public.customers (
   created_at timestamptz not null default now()
 );
 
--- Udhaar ledger: every credit/debit keeps a running balance per customer.
-create table public.customer_ledger (
-  id uuid primary key default gen_random_uuid(),
-  business_id uuid not null references public.businesses (id) on delete cascade,
-  customer_id uuid not null references public.customers (id) on delete cascade,
-  order_id uuid references public.orders (id) on delete set null,
-  kind text not null check (kind in ('debit','credit')),
-  amount numeric(12,2) not null default 0,
-  note text,
-  created_at timestamptz not null default now()
-);
-
-create table public.loyalty_points (
-  id uuid primary key default gen_random_uuid(),
-  business_id uuid not null references public.businesses (id) on delete cascade,
-  customer_id uuid not null references public.customers (id) on delete cascade,
-  points int not null default 0, -- Rs 100 spent = 1 point; 1 point = Rs 1
-  updated_at timestamptz not null default now(),
-  unique (business_id, customer_id)
-);
-
 -- ---------------------------------------------------------------------------
 -- Orders / billing — the money tables. price/cost are written ONLY by
 -- place_order(); the client can never set them.
@@ -309,6 +292,28 @@ create table public.orders (
   created_at timestamptz not null default now(),
   unique (business_id, order_no)
 );
+
+-- Udhaar ledger: every credit/debit keeps a running balance per customer.
+create table public.customer_ledger (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  customer_id uuid not null references public.customers (id) on delete cascade,
+  order_id uuid references public.orders (id) on delete set null,
+  kind text not null check (kind in ('debit','credit')),
+  amount numeric(12,2) not null default 0,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table public.loyalty_points (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  customer_id uuid not null references public.customers (id) on delete cascade,
+  points int not null default 0, -- Rs 100 spent = 1 point; 1 point = Rs 1
+  updated_at timestamptz not null default now(),
+  unique (business_id, customer_id)
+);
+
 
 create table public.order_items (
   id uuid primary key default gen_random_uuid(),
