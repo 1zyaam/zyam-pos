@@ -23,7 +23,24 @@
 -- * Trial/freeze: fn_check_access() gates login AND selling, server-side.
 -- ============================================================================
 
-create extension if not exists "pgcrypto";
+-- pgcrypto: install explicitly into the `extensions` schema (Supabase cloud
+-- puts extensions there; `public` alone would hide digest()/crypt() from the
+-- SECURITY DEFINER functions below, whose search_path is `public, extensions`).
+-- Safe if already installed anywhere — the DO block skips creation then.
+do $$
+begin
+  if not exists (select 1 from pg_extension where extname = 'pgcrypto') then
+    create extension "pgcrypto" with schema extensions;
+  elsif exists (
+    select 1 from pg_extension e
+    join pg_namespace n on n.oid = e.extnamespace
+    where e.extname = 'pgcrypto' and n.nspname <> 'extensions'
+  ) then
+    -- Already installed, but in another schema (e.g. public) — move it so
+    -- every extensions.xxx call below resolves the same way on any project.
+    alter extension "pgcrypto" set schema extensions;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -718,7 +735,7 @@ from public.businesses b;
 
 -- Access gate: trial / frozen / suspended. Used by login AND by place_order.
 create or replace function public.fn_check_access(p_business_id uuid)
-returns jsonb language plpgsql stable security definer set search_path = public as $$
+returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
 declare
   b record;
 begin
@@ -741,7 +758,7 @@ $$;
 
 -- Brute-force lockout helpers: 5 wrong attempts -> 15 minute lock.
 create or replace function public.fn_is_locked(p_kind text, p_identifier text)
-returns boolean language sql stable security definer set search_path = public as $$
+returns boolean language sql stable security definer set search_path = public, extensions as $$
   select exists (
     select 1 from public.auth_attempts
     where kind = p_kind and identifier = p_identifier
@@ -750,7 +767,7 @@ returns boolean language sql stable security definer set search_path = public as
 $$;
 
 create or replace function public.fn_record_attempt(p_kind text, p_identifier text, p_ok boolean)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if p_ok then
     delete from public.auth_attempts where kind = p_kind and identifier = p_identifier;
@@ -770,7 +787,7 @@ $$;
 -- Best single deal for an order (never stacks). Day mask: Mon=1..Sun=64.
 create or replace function public.fn_best_deal(
   p_business_id uuid, p_items jsonb, p_subtotal numeric
-) returns jsonb language plpgsql stable security definer set search_path = public as $$
+) returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
 declare
   d record;
   best_discount numeric := 0;
@@ -828,7 +845,7 @@ $$;
 create or replace function public.place_order(
   p_business_id uuid, p_branch_id uuid, p_type text, p_table_id uuid,
   p_items jsonb, p_payments jsonb, p_waiter text default null
-) returns jsonb language plpgsql security definer set search_path = public as $$
+) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   acc jsonb := public.fn_check_access(p_business_id);
   b record;
@@ -939,7 +956,7 @@ $$;
 
 -- VOID ORDER — restores stock EXACTLY (items + recipe ingredients).
 create or replace function public.void_order(p_order_id uuid)
-returns boolean language plpgsql security definer set search_path = public as $$
+returns boolean language plpgsql security definer set search_path = public, extensions as $$
 declare
   o record;
   li record;
@@ -969,7 +986,7 @@ $$;
 -- RECORD PAYMENT — whitelist method; order flips to paid only from real rows.
 create or replace function public.record_payment(
   p_order_id uuid, p_method text, p_amount numeric, p_reference text default null
-) returns jsonb language plpgsql security definer set search_path = public as $$
+) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   o record;
   paid numeric;
@@ -995,7 +1012,7 @@ $$;
 
 -- STAFF PIN — verified server-side only; the hash never leaves the server.
 create or replace function public.verify_staff_pin(p_business_id uuid, p_pin text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   s record;
 begin
@@ -1017,7 +1034,7 @@ $$;
 
 -- ADMIN LOGIN — issues a random token; only its SHA-256 hash is stored.
 create or replace function public.admin_login(p_username text, p_password text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   a record;
   token text;
@@ -1039,7 +1056,7 @@ end;
 $$;
 
 create or replace function public.admin_verify_token(p_token text)
-returns uuid language sql stable security definer set search_path = public as $$
+returns uuid language sql stable security definer set search_path = public, extensions as $$
   select admin_id from public.admin_sessions
   where token_hash = encode(digest(p_token, 'sha256'), 'hex')
     and expires_at > now()
@@ -1049,7 +1066,7 @@ $$;
 -- ADMIN: freeze / unfreeze / suspend a client (token re-verified server-side).
 create or replace function public.admin_set_business_access(
   p_token text, p_business_id uuid, p_status text
-) returns boolean language plpgsql security definer set search_path = public as $$
+) returns boolean language plpgsql security definer set search_path = public, extensions as $$
 declare
   admin_id uuid := public.admin_verify_token(p_token);
 begin
@@ -1068,7 +1085,7 @@ $$;
 -- PUBLIC SCHOOL SITE — minimal endpoint only (announcements, class names,
 -- counts). No student/parent personal data reaches an unauthenticated browser.
 create or replace function public.get_public_school_site(p_slug text)
-returns jsonb language plpgsql stable security definer set search_path = public as $$
+returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
 declare
   b record;
 begin
@@ -1098,7 +1115,7 @@ $$;
 create or replace function public.submit_admission(
   p_business_id uuid, p_student_name text, p_father_name text, p_class text,
   p_phone text, p_email text, p_address text
-) returns jsonb language plpgsql security definer set search_path = public as $$
+) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   id uuid;
 begin

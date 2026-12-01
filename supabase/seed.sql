@@ -70,7 +70,7 @@ insert into public.deals (business_id, name, kind, value, combo_items, day_mask,
   ('11111111-1111-1111-1111-111111111111', 'Weekend 15% Off', 'percent', 15, '[]'::jsonb, 96, true);
 
 insert into public.staff (business_id, name, role, pin_hash) values
-  ('11111111-1111-1111-1111-111111111111', 'Ali (Owner)', 'owner', crypt('1234', gen_salt('bf'))),
+  ('11111111-1111-1111-1111-111111111111', 'Ali (Owner)', 'owner', extensions.crypt('1234', extensions.gen_salt('bf'))),
   ('11111111-1111-1111-1111-111111111111', 'Bilal (Cashier)', 'cashier', null);
 
 insert into public.customers (id, business_id, name, phone, area) values
