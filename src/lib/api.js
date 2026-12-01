@@ -28,6 +28,12 @@ export const recordPayment = (args) => callFn('record_payment', args)
 export const verifyStaffPin = (businessId, pin) =>
   callFn('verify_staff_pin', { p_business_id: businessId, p_pin: pin })
 
+// Owner quick PIN — set after first email login (Dashboard); login from
+// the bookmarkable link #/pin/<slug> with just the 6-digit PIN.
+export const businessSetPin = (pin) => callFn('business_set_pin', { p_pin: pin })
+export const businessPinLogin = (slug, pin) =>
+  callFn('business_pin_login', { p_slug: slug, p_pin: pin })
+
 // Access gate — trial/frozen/suspended check, same rule as login + selling.
 export const checkAccess = (businessId) => callFn('fn_check_access', { p_business_id: businessId })
 

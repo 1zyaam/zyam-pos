@@ -11,6 +11,7 @@ export default function Signup() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
+  const [quickSlug, setQuickSlug] = useState('')
 
   async function submit(e) {
     e.preventDefault()
@@ -25,6 +26,7 @@ export default function Signup() {
       email,
     })
     if (bizError) return setMsg(bizError.message)
+    setQuickSlug(businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-'))
     setMsg('Account created — your 7-day free trial has started. Check your email to confirm, then log in.')
   }
 
@@ -44,6 +46,12 @@ export default function Signup() {
         <button className="w-full rounded-full bg-lime py-3 font-bold text-ink">Create account — free trial</button>
       </form>
       {msg && <p className="mt-4 text-sm text-white/70">{msg}</p>}
+      {quickSlug && (
+        <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">
+          Your quick link: <a href={`#/pin/${quickSlug}`} className="break-all font-semibold text-lime">{window.location.origin}/#/pin/{quickSlug}</a>
+          <br />Pehli dafa email se login kar ke Dashboard se apna 6-digit PIN set karein — phir is link se sirf PIN se login hoga.
+        </p>
+      )}
       <p className="mt-4 text-sm text-white/50">
         Already have an account? <a href="#/login" className="text-lime">Log in</a>
       </p>

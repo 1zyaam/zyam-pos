@@ -2,19 +2,22 @@ import { useEffect, useState } from 'react'
 import Landing from './pages/Landing.jsx'
 import Signup from './pages/Signup.jsx'
 import Login from './pages/Login.jsx'
+import PinLogin from './pages/PinLogin.jsx'
 import Dashboard from './pages/pos/Dashboard.jsx'
 import Billing from './pages/pos/Billing.jsx'
 import Admin from './pages/Admin.jsx'
 import { isBackendConfigured } from './lib/supabase'
 
 // Zyam POS — Phase 1 scaffold.
-// Hash routing: / = landing, #/signup, #/login, #/pos, #/pos/billing, #admin.
+// Hash routing: / = landing, #/signup, #/login, #/pin/<slug> (quick PIN login),
+// #/pos, #/pos/billing, #admin.
 // Admin opens ONLY via #admin (no button anywhere — Zyam's rule).
 function route() {
   const hash = window.location.hash || '#/'
   if (hash.startsWith('#admin')) return 'admin'
   if (hash.startsWith('#/signup')) return 'signup'
   if (hash.startsWith('#/login')) return 'login'
+  if (hash.startsWith('#/pin/')) return 'pin'
   if (hash.startsWith('#/pos/billing')) return 'billing'
   if (hash.startsWith('#/pos')) return 'pos'
   return 'landing'
@@ -40,6 +43,7 @@ export default function App() {
       {page === 'landing' && <Landing />}
       {page === 'signup' && <Signup />}
       {page === 'login' && <Login />}
+      {page === 'pin' && <PinLogin />}
       {page === 'pos' && <Dashboard />}
       {page === 'billing' && <Billing />}
       {page === 'admin' && <Admin />}
