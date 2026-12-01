@@ -37,12 +37,30 @@ export const businessPinLogin = (slug, pin) =>
 // Access gate — trial/frozen/suspended check, same rule as login + selling.
 export const checkAccess = (businessId) => callFn('fn_check_access', { p_business_id: businessId })
 
+// Quick-PIN session dashboard — real KPIs for a PIN-logged-in owner
+// (migration 003). The token comes from business_pin_login.
+export const pinDashboard = (token) => callFn('pin_dashboard', { p_pin_token: token })
+
+// KOT — advance a ticket to the next status (migration 003).
+export const setKotStatus = (ticketId, status) =>
+  callFn('set_kot_status', { p_ticket_id: ticketId, p_status: status })
+
 // Admin — token-based. The raw token is returned once at login; only its
 // hash is stored server-side. Every admin call re-verifies the token.
 export const adminLogin = (username, password) =>
   callFn('admin_login', { p_username: username, p_password: password })
 export const adminSetBusinessAccess = (token, businessId, status) =>
   callFn('admin_set_business_access', { p_token: token, p_business_id: businessId, p_status: status })
+export const adminListBusinesses = (token) =>
+  callFn('admin_list_businesses', { p_token: token })
+export const adminBusinessDetail = (token, businessId) =>
+  callFn('admin_business_detail', { p_token: token, p_business_id: businessId })
+export const adminUpdateBusinessSettings = (token, businessId, settings) =>
+  callFn('admin_update_business_settings', { p_token: token, p_business_id: businessId, p_settings: settings })
+export const adminSetSubscription = (token, businessId, endsAt, status = null) =>
+  callFn('admin_set_subscription', { p_token: token, p_business_id: businessId, p_subscription_ends_at: endsAt, p_status: status })
+export const adminListActivity = (token, businessId = null, limit = 50) =>
+  callFn('admin_list_activity', { p_token: token, p_business_id: businessId, p_limit: limit })
 // Client password reset — Supabase Auth email reset (Auth passwords can NOT
 // be changed from SQL; the admin panel sends the reset email, the client
 // picks a new password from that link). No password is ever visible to admin.
@@ -57,3 +75,13 @@ export const getPublicSchoolSite = (slug) => callFn('get_public_school_site', { 
 
 // Public online admission — creates a PENDING admission for the office to approve.
 export const submitAdmission = (args) => callFn('submit_admission', args)
+
+// Public online admission BY SLUG (migration 004) — same insert as
+// submit_admission, but the server resolves the school slug itself, so an
+// anonymous visitor never needs a business id.
+export const submitAdmissionBySlug = (args) => callFn('submit_admission_by_slug', args)
+
+// School fee collection (migration 003) — server validates the voucher,
+// updates paid/balance/status and records the collection. Never trust a
+// client-computed balance.
+export const recordFeeCollection = (args) => callFn('record_fee_collection', args)

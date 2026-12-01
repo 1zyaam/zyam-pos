@@ -23,6 +23,7 @@ export default function PinLogin() {
       const res = await businessPinLogin(slug, code)
       if (res?.ok) {
         sessionStorage.setItem('zyam_pin_session', JSON.stringify({ ...res, at: Date.now() }))
+        if (res.token) sessionStorage.setItem('zyam_pin_token', res.token)
         window.location.hash = '#/pos'
         return
       }
