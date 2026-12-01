@@ -34,7 +34,11 @@ export const businessSetPin = (pin) => callFn('business_set_pin', { p_pin: pin }
 export const businessPinLogin = (slug, pin) =>
   callFn('business_pin_login', { p_slug: slug, p_pin: pin })
 
-// Access gate — trial/frozen/suspended check, same rule as login + selling.
+// Presence heartbeat — POS app calls this every 60s while a business
+// session is open (useBusiness hook). Owner Auth session or PIN token;
+// returns false (never raises) when ownership cannot be proven.
+export const businessHeartbeat = (businessId, pinToken = null) =>
+  callFn('business_heartbeat', { p_business_id: businessId, p_pin_token: pinToken })
 export const checkAccess = (businessId) => callFn('fn_check_access', { p_business_id: businessId })
 
 // Quick-PIN session dashboard — real KPIs for a PIN-logged-in owner
@@ -61,6 +65,24 @@ export const adminSetSubscription = (token, businessId, endsAt, status = null) =
   callFn('admin_set_subscription', { p_token: token, p_business_id: businessId, p_subscription_ends_at: endsAt, p_status: status })
 export const adminListActivity = (token, businessId = null, limit = 50) =>
   callFn('admin_list_activity', { p_token: token, p_business_id: businessId, p_limit: limit })
+// Admin dashboard stats — real totals, 6-month revenue/orders series,
+// recent payments, method breakdown, trials ending, revenue per business.
+// Returns nulls gracefully when migration 005 has not run live yet — the
+// panel falls back to list-derived stats (see Admin.jsx).
+export const adminStats = (token) => callFn('admin_stats', { p_token: token })
+// Admin sets a client's Auth password directly (migration 005, Supabase
+// Auth Admin API via Vault service key). The new value is shown ONCE to
+// the admin; existing passwords can never be displayed.
+export const adminSetClientPassword = (token, businessId, password) =>
+  callFn('admin_set_client_password', { p_token: token, p_business_id: businessId, p_password: password })
+// Admin login-as-client — returns a one-time magic link for the client's
+// email (migration 005). Open it in a new tab to enter that client's POS.
+export const adminLoginAsClient = (token, businessId) =>
+  callFn('admin_login_as_client', { p_token: token, p_business_id: businessId })
+// Admin sets a client's 6-digit owner PIN (migration 005, bcrypt-hashed
+// server-side). The new PIN is shown ONCE; the old PIN can never be read.
+export const adminSetPin = (token, businessId, pin) =>
+  callFn('admin_set_pin', { p_token: token, p_business_id: businessId, p_pin: pin })
 // Client password reset — Supabase Auth email reset (Auth passwords can NOT
 // be changed from SQL; the admin panel sends the reset email, the client
 // picks a new password from that link). No password is ever visible to admin.

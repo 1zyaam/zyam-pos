@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { businessPinLogin } from '../lib/api'
 
 // Quick PIN login — the client's bookmarkable link: #/pin/<business-slug>.
-// Asks ONLY for the 6-digit PIN the owner set on the Dashboard after signup.
-// The PIN is verified server-side (business_pin_login); the hash never
+// Asks ONLY for the PIN the owner set (4–6 digits; the demo PIN is 4 digits).
+// The PIN is verified server-side (business_pin_login RPC); the hash never
 // leaves the server. 5 wrong tries -> 15 min lock, same as the staff PIN.
+// Submit: auto-submits at 6 digits, or press Enter / the button at 4–6 digits.
 export default function PinLogin() {
   const slug = (window.location.hash.split('/')[2] || '').trim()
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
@@ -16,7 +17,8 @@ export default function PinLogin() {
   const pin = digits.join('')
 
   async function submit(code) {
-    if (busy || code.length !== 6) return
+    // PINs are 4–6 digits (the demo PIN is 4 digits; newly set PINs are 6).
+    if (busy || code.length < 4 || code.length > 6) return
     setBusy(true)
     setMsg('')
     try {
@@ -63,6 +65,12 @@ export default function PinLogin() {
 
   function keyDown(i, e) {
     if (e.key === 'Backspace' && !digits[i] && i > 0) inputs.current[i - 1]?.focus()
+    // Enter submits as soon as 4–6 digits are filled (6-digit PINs also
+    // auto-submit via the effect below).
+    if (e.key === 'Enter' && pin.length >= 4) {
+      e.preventDefault()
+      submit(pin)
+    }
   }
 
   function paste(e) {
@@ -98,7 +106,7 @@ export default function PinLogin() {
 
           <h1 className="mt-8 font-display text-3xl font-extrabold">Enter your PIN</h1>
           <p className="mt-2 text-sm text-white/60">
-            {slug ? <>Business: <span className="font-semibold text-white/80">{slug}</span></> : 'Apna 6-digit PIN likhein.'}
+            {slug ? <>Business: <span className="font-semibold text-white/80">{slug}</span></> : 'Apna 4–6 digit PIN likhein.'}
           </p>
 
           <div key={shakeKey} className={shakeKey ? 'animate-shake mt-6 flex justify-center gap-2' : 'mt-6 flex justify-center gap-2'} onPaste={paste}>
@@ -119,11 +127,20 @@ export default function PinLogin() {
 
           {msg && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{msg}</p>}
 
+          <button
+            onClick={() => submit(pin)}
+            disabled={busy || pin.length < 4}
+            className="mt-6 w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
+          >
+            {busy ? 'Checking…' : 'Continue →'}
+          </button>
+          <p className="mt-3 text-center text-xs text-white/40">4–6 digits — 6-digit PINs submit automatically.</p>
+
           <p className="mt-6 text-center text-sm text-white/50">
             PIN bhool gaye? <a href="#/login" className="font-semibold text-lime">Email se login karein</a> — Dashboard se naya PIN set kar lein.
           </p>
         </div>
-        <p className="mt-4 text-center text-xs text-white/40">Sirf is device par — PIN kabhi server se bahar nahi jata</p>
+        <p className="mt-4 text-center text-xs text-white/40">PIN server par securely verify hota hai — aapka session sirf is device par save hota hai</p>
       </div>
     </div>
   )

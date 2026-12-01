@@ -6,7 +6,28 @@
 // pin_dashboard RPC (called with the stored PIN token).
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { pinDashboard } from '../lib/api'
+import { pinDashboard, businessHeartbeat } from '../lib/api'
+
+// LIVE PRESENCE — while a business session is open, the POS app tells the
+// server it is alive every 60s (business_heartbeat RPC: one tiny UPDATE).
+// The master admin panel shows the client Online when last_seen is within
+// ~2 minutes, otherwise Offline + "last seen X ago". Only runs when a
+// business is resolved; never blocks the page (failures are swallowed).
+function useHeartbeat(businessId, pinSession) {
+  useEffect(() => {
+    if (!businessId) return undefined
+    let stopped = false
+    async function beat() {
+      try {
+        const pinToken = pinSession ? sessionStorage.getItem('zyam_pin_token') : null
+        await businessHeartbeat(businessId, pinToken)
+      } catch { /* presence is best-effort — never break the POS */ }
+    }
+    beat()
+    const id = setInterval(() => { if (!stopped) beat() }, 60000)
+    return () => { stopped = true; clearInterval(id) }
+  }, [businessId, pinSession])
+}
 
 export function useBusiness() {
   const [business, setBusiness] = useState(null)
@@ -73,6 +94,9 @@ export function useBusiness() {
     load()
     return () => { cancelled = true }
   }, [])
+
+  // Live presence heartbeat (60s) once the business is known.
+  useHeartbeat(business?.id, pinSession)
 
   return { business, pinSession, pinKpis, loading, error }
 }
