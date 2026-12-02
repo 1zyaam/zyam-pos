@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 
 // School mode — Students (owner only).
 // Business comes from the shared useBusiness hook (deterministic order +
 // PosNav switcher), so switching between Ali's Cafe and Bright Future
 // School shows this school's students — never a coin-flip .limit(1).
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts render with fmtNum so Urdu mode shows Urdu-Indic digits.
 const inputCls =
   'w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60'
 
@@ -27,6 +30,7 @@ const emptyForm = {
 
 export default function Students() {
   const { business: biz, businesses, switchBusiness, loading: bizLoading } = useBusiness()
+  const { t } = useLang()
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -71,7 +75,7 @@ export default function Students() {
     e.preventDefault()
     if (!biz) return
     if (!form.name.trim() || !form.class.trim()) {
-      setMsg('Student ka naam aur class likhna zaroori hai.')
+      setMsg(t('stu.name_class_required'))
       return
     }
     setSaving(true)
@@ -100,20 +104,21 @@ export default function Students() {
     }
     setForm(emptyForm)
     setShowForm(false)
-    setMsg('Student add ho gaya.')
+    setMsg(t('stu.added'))
     loadStudents(biz.id)
   }
 
   if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Students</h1>
+        <h1 className="font-display text-3xl font-extrabold">{t('stu.title')}</h1>
         <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/80">
-          Students dekhne ya add karne ke liye pehle{' '}
-          <a href="#/login" className="font-semibold text-lime">email/password se login karein</a>.
+          {t('stu.login_a')}
+          <a href="#/login" className="font-semibold text-lime">{t('stu.login_link')}</a>
+          {t('stu.login_b')}
         </p>
         <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          Back to dashboard
+          {t('common.back_to_dashboard')}
         </a>
       </div>
     )
@@ -125,44 +130,44 @@ export default function Students() {
       <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-extrabold">Students — {biz?.name || ''}</h1>
+          <h1 className="font-display text-3xl font-extrabold">{t('stu.title')} — {biz?.name || ''}</h1>
           <p className="mt-1 text-white/60">
-            {students.length} students. Siblings share one family_id — family name neeche dikhaya gaya hai.
+            {t('stu.subtitle', { count: students.length })}
           </p>
         </div>
         <button
           onClick={() => setShowForm((v) => !v)}
           className="rounded-full bg-lime px-5 py-3 font-bold text-ink"
         >
-          {showForm ? 'Form band karein' : '+ Add student'}
+          {showForm ? t('stu.close_form') : t('stu.add_student')}
         </button>
       </div>
 
       {showForm && (
         <form onSubmit={addStudent} className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-          <h2 className="font-display text-xl font-extrabold">New student</h2>
+          <h2 className="font-display text-xl font-extrabold">{t('stu.new_student')}</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Student name *" className={inputCls} />
-            <input value={form.father_name} onChange={(e) => set('father_name', e.target.value)} placeholder="Father name" className={inputCls} />
-            <input value={form.class} onChange={(e) => set('class', e.target.value)} placeholder="Class *" className={inputCls} />
-            <input value={form.section} onChange={(e) => set('section', e.target.value)} placeholder="Section" className={inputCls} />
-            <input value={form.roll_no} onChange={(e) => set('roll_no', e.target.value)} placeholder="Roll no" className={inputCls} />
-            <input value={form.reg_no} onChange={(e) => set('reg_no', e.target.value)} placeholder="Reg no (khali chhorein to auto BFS-### milega)" className={inputCls} />
-            <input value={form.guardian_name} onChange={(e) => set('guardian_name', e.target.value)} placeholder="Guardian name" className={inputCls} />
-            <input value={form.guardian_phone} onChange={(e) => set('guardian_phone', e.target.value)} placeholder="Guardian phone" className={inputCls} />
-            <input value={form.emergency_contact} onChange={(e) => set('emergency_contact', e.target.value)} placeholder="Emergency contact" className={inputCls} />
+            <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('stu.ph_name')} className={inputCls} />
+            <input value={form.father_name} onChange={(e) => set('father_name', e.target.value)} placeholder={t('stu.ph_father')} className={inputCls} />
+            <input value={form.class} onChange={(e) => set('class', e.target.value)} placeholder={t('stu.ph_class')} className={inputCls} />
+            <input value={form.section} onChange={(e) => set('section', e.target.value)} placeholder={t('stu.ph_section')} className={inputCls} />
+            <input value={form.roll_no} onChange={(e) => set('roll_no', e.target.value)} placeholder={t('stu.ph_roll')} className={inputCls} />
+            <input value={form.reg_no} onChange={(e) => set('reg_no', e.target.value)} placeholder={t('stu.ph_reg')} className={inputCls} />
+            <input value={form.guardian_name} onChange={(e) => set('guardian_name', e.target.value)} placeholder={t('stu.ph_guardian')} className={inputCls} />
+            <input value={form.guardian_phone} onChange={(e) => set('guardian_phone', e.target.value)} placeholder={t('stu.ph_guardian_phone')} className={inputCls} />
+            <input value={form.emergency_contact} onChange={(e) => set('emergency_contact', e.target.value)} placeholder={t('stu.ph_emergency')} className={inputCls} />
             <label className="text-sm text-white/60">
-              Date of birth
+              {t('stu.dob')}
               <input type="date" value={form.dob} onChange={(e) => set('dob', e.target.value)} className={`${inputCls} mt-1`} />
             </label>
             <label className="text-sm text-white/60">
-              Admission date
+              {t('stu.admission_date')}
               <input type="date" value={form.admission_date} onChange={(e) => set('admission_date', e.target.value)} className={`${inputCls} mt-1`} />
             </label>
-            <input value={form.session_year} onChange={(e) => set('session_year', e.target.value)} placeholder="Session year (e.g. 2026-27)" className={inputCls} />
+            <input value={form.session_year} onChange={(e) => set('session_year', e.target.value)} placeholder={t('stu.ph_session')} className={inputCls} />
           </div>
           <button disabled={saving} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
-            {saving ? 'Saving…' : 'Student save karein'}
+            {saving ? t('common.saving') : t('stu.save')}
           </button>
         </form>
       )}
@@ -171,7 +176,7 @@ export default function Students() {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name ya reg no…"
+          placeholder={t('stu.search_ph')}
           className="w-full max-w-md rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
         />
       </div>
@@ -179,23 +184,23 @@ export default function Students() {
       {msg && <p className="mt-4 text-sm text-white/80">{msg}</p>}
 
       {loading ? (
-        <p className="mt-6 text-white/60">Loading…</p>
+        <p className="mt-6 text-white/60">{t('common.loading')}</p>
       ) : filtered.length === 0 ? (
         <p className="mt-6 rounded-2xl bg-midnight-card p-6 text-white/70">
-          {students.length === 0 ? 'Abhi koi student record nahi hai.' : 'Is search se koi student nahi mila.'}
+          {students.length === 0 ? t('stu.empty_none') : t('stu.empty_search')}
         </p>
       ) : (
         <div className="mt-4 overflow-x-auto rounded-2xl bg-midnight-card">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
               <tr className="border-b border-white/10 text-white/50">
-                <th className="px-4 py-3 font-semibold">Reg no</th>
-                <th className="px-4 py-3 font-semibold">Name</th>
-                <th className="px-4 py-3 font-semibold">Father name</th>
-                <th className="px-4 py-3 font-semibold">Class / Section</th>
-                <th className="px-4 py-3 font-semibold">Roll no</th>
-                <th className="px-4 py-3 font-semibold">Guardian phone</th>
-                <th className="px-4 py-3 font-semibold">Family</th>
+                <th className="px-4 py-3 font-semibold">{t('stu.th_reg')}</th>
+                <th className="px-4 py-3 font-semibold">{t('common.name')}</th>
+                <th className="px-4 py-3 font-semibold">{t('stu.th_father')}</th>
+                <th className="px-4 py-3 font-semibold">{t('stu.th_class')}</th>
+                <th className="px-4 py-3 font-semibold">{t('stu.th_roll')}</th>
+                <th className="px-4 py-3 font-semibold">{t('stu.th_guardian_phone')}</th>
+                <th className="px-4 py-3 font-semibold">{t('stu.th_family')}</th>
               </tr>
             </thead>
             <tbody>
@@ -216,11 +221,10 @@ export default function Students() {
       )}
 
       <p className="mt-4 text-xs text-white/40">
-        Note: siblings (bhai-behen) ek hi family share karte hain — family_id se group hote hain, aur family
-        ka naam table mein dikhaya gaya hai.
+        {t('stu.note')}
       </p>
       <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        Back to dashboard
+        {t('common.back_to_dashboard')}
       </a>
     </div>
     </div>

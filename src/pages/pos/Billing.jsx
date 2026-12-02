@@ -2,27 +2,30 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { placeOrder, voidOrder, recordPayment } from '../../lib/api'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 
 // Billing — REAL products from Supabase. The server (place_order) re-prices
 // every line from its own products table, applies the best single deal and
 // records real costs. The client total below is only an estimate — the
 // SERVER total in the receipt is final.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts render with fmtNum so Urdu mode shows Urdu-Indic digits.
 const PAYMENT_METHODS = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
-  { value: 'easypaisa', label: 'Easypaisa' },
-  { value: 'jazzcash', label: 'JazzCash' },
-  { value: 'raast', label: 'Raast' },
-  { value: 'udhaar', label: 'Udhaar' },
-  { value: 'points', label: 'Points' },
+  { value: 'cash', labelKey: 'bill.pay_cash' },
+  { value: 'card', labelKey: 'bill.pay_card' },
+  { value: 'easypaisa', labelKey: 'bill.pay_easypaisa' },
+  { value: 'jazzcash', labelKey: 'bill.pay_jazzcash' },
+  { value: 'raast', labelKey: 'bill.pay_raast' },
+  { value: 'udhaar', labelKey: 'bill.pay_udhaar' },
+  { value: 'points', labelKey: 'bill.pay_points' },
 ]
 
 const ORDER_TYPES = [
-  { value: 'dinein', label: 'Dine-in' },
-  { value: 'takeaway', label: 'Takeaway' },
-  { value: 'delivery', label: 'Delivery' },
-  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'dinein', labelKey: 'bill.type_dinein' },
+  { value: 'takeaway', labelKey: 'bill.type_takeaway' },
+  { value: 'delivery', labelKey: 'bill.type_delivery' },
+  { value: 'whatsapp', labelKey: 'bill.type_whatsapp' },
 ]
 
 function tableParamFromHash() {
@@ -34,6 +37,7 @@ function tableParamFromHash() {
 
 export default function Billing() {
   const { business, businesses, switchBusiness, pinSession, loading, error } = useBusiness()
+  const { t, fmtNum, fmtDateTime } = useLang()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [tables, setTables] = useState([])
@@ -62,6 +66,25 @@ export default function Billing() {
   const [settleCustomerId, setSettleCustomerId] = useState('')
   const [settleBusy, setSettleBusy] = useState(false)
 
+  // Translated labels with a data fallback (never show a raw key).
+  function methodLabel(value) {
+    const m = PAYMENT_METHODS.find((x) => x.value === value)
+    if (!m) return value
+    const s = t(m.labelKey)
+    return s === m.labelKey ? value : s
+  }
+  function typeLabel(value) {
+    const m = ORDER_TYPES.find((x) => x.value === value)
+    if (!m) return value
+    const s = t(m.labelKey)
+    return s === m.labelKey ? value : s
+  }
+  function statusLabel(value) {
+    const k = `bill.status_${value || ''}`
+    const s = t(k)
+    return s === k ? value : s
+  }
+
   useEffect(() => {
     setTableId(tableParamFromHash())
   }, [])
@@ -85,7 +108,7 @@ export default function Billing() {
         setCustomers(custs || [])
         refreshOrders()
       } catch (e) {
-        if (!cancelled) setLoadError(e.message || 'Products load nahi ho sake.')
+        if (!cancelled) setLoadError(e.message || t('bill.load_products_failed'))
       }
     }
     load()
@@ -117,7 +140,7 @@ export default function Billing() {
       }
       setOrders((ords || []).map((o) => ({ ...o, paid: paidByOrder[o.id] || 0 })))
     } catch (e) {
-      setOrdersMsg(e.message || 'Orders load nahi ho sake.')
+      setOrdersMsg(e.message || t('bill.load_orders_failed'))
     }
   }
 
@@ -166,17 +189,17 @@ export default function Billing() {
     // Udhaar is credit: it MUST belong to a customer, otherwise the money
     // is owed by nobody. The server enforces this too.
     if (method === 'udhaar' && !customerId) {
-      setMsg('Udhaar ke liye customer chunna zaroori hai — neeche customer select karein.')
+      setMsg(t('bill.udhaar_customer_required'))
       return
     }
     // Points pay from the customer's real balance (server verifies +
     // deducts), so Points also needs a customer.
     if (method === 'points' && !customerId) {
-      setMsg('Points se payment ke liye customer chunna zaroori hai — neeche customer select karein.')
+      setMsg(t('bill.points_customer_required'))
       return
     }
     setBusy(true)
-    setMsg('Placing order… (server prices it — client prices are never trusted.)')
+    setMsg(t('bill.placing_msg'))
     setReceipt(null)
     setVoided(false)
     try {
@@ -201,36 +224,36 @@ export default function Billing() {
       refreshOrders()
       refreshProducts()
       if (Number(res?.total) !== clientTotal) {
-        setMsg(`Server total (${fmtRs(res?.total)}) aapke estimate (${fmtRs(clientTotal)}) se mukhtalif hai — server total final hai (deal/tax ke baad).`)
+        setMsg(t('bill.server_total_diff', { server: fmtRs(res?.total), estimate: fmtRs(clientTotal) }))
       } else {
-        setMsg('Order place ho gaya.')
+        setMsg(t('bill.order_placed'))
       }
     } catch (err) {
-      const m = err?.message || 'Order place nahi ho saka.'
+      const m = err?.message || ''
       if (m.includes('timed out')) {
         // The server call is atomic — a timed-out checkout may still have
         // placed the order. Never blind-retry: check the Orders list first.
-        setMsg('Connection slow thi — order place ho gaya ho sakta hai. Neeche Orders list check karein, phir dobara try karein.')
+        setMsg(t('bill.timeout_check'))
       } else if (m.includes('access_denied')) {
         const reason = m.split('access_denied:')[1]?.trim() || ''
         setMsg(
-          reason === 'frozen' ? 'Access band hai — account frozen hai. Data safe hai; dobara payment par continue hoga.'
-          : reason === 'suspended' ? 'Access band hai — account suspended hai.'
-          : reason === 'trial_expired' ? 'Access band hai — 7-day free trial khatam ho gaya. Subscription lein.'
-          : `Access band hai: ${reason || m}`
+          reason === 'frozen' ? t('bill.access_frozen')
+          : reason === 'suspended' ? t('bill.access_suspended')
+          : reason === 'trial_expired' ? t('bill.access_trial')
+          : t('bill.access_other', { reason: reason || m })
         )
       } else if (m.includes('insufficient_stock')) {
-        setMsg(`Stock kam hai: ${m.split('insufficient_stock:')[1]?.trim() || ''} — quantity kam karein ya stock barhayein.`)
+        setMsg(t('bill.low_stock', { detail: m.split('insufficient_stock:')[1]?.trim() || '' }))
       } else if (m.includes('product_not_found')) {
-        setMsg('Koi item ab active nahi — list refresh kar ke dobara try karein.')
+        setMsg(t('bill.product_not_found'))
       } else if (m.includes('udhaar_customer_required')) {
-        setMsg('Udhaar ke liye customer chunna zaroori hai — customer select karein.')
+        setMsg(t('bill.udhaar_customer_required'))
       } else if (m.includes('points_customer_required')) {
-        setMsg('Points se payment ke liye customer chunna zaroori hai — customer select karein.')
+        setMsg(t('bill.points_customer_required'))
       } else if (m.includes('insufficient_points')) {
-        setMsg('Is customer ke points kam hain — Points se payment nahi ho sakti. (Rs 100 spent = 1 point; 1 point = Rs 1.)')
+        setMsg(t('bill.insufficient_points'))
       } else {
-        setMsg(`Order place nahi ho saka: ${m}`)
+        setMsg(t('bill.order_failed', { msg: m }))
       }
     } finally {
       setBusy(false)
@@ -243,11 +266,11 @@ export default function Billing() {
     try {
       await voidOrder(receipt.order_id)
       setVoided(true)
-      setMsg('Order void ho gaya — stock bilkul wapas aa gaya hai.')
+      setMsg(t('bill.void_done'))
       refreshOrders()
       refreshProducts()
     } catch (err) {
-      setMsg(`Void nahi ho saka: ${err.message}`)
+      setMsg(t('bill.void_failed', { msg: err.message }))
     } finally {
       setBusy(false)
     }
@@ -259,11 +282,11 @@ export default function Billing() {
     setOrdersMsg('')
     try {
       await voidOrder(orderId)
-      setOrdersMsg('Order void ho gaya — stock wapas aa gaya hai.')
+      setOrdersMsg(t('bill.void_done_orders'))
       refreshOrders()
       refreshProducts()
     } catch (err) {
-      setOrdersMsg(`Void nahi ho saka: ${err.message}`)
+      setOrdersMsg(t('bill.void_failed', { msg: err.message }))
     } finally {
       setSettleBusy(false)
     }
@@ -280,24 +303,24 @@ export default function Billing() {
   async function settleOrderRow(o) {
     if (!o || settleBusy) return
     const amount = Number(settleAmount)
-    if (!amount || amount <= 0) return setOrdersMsg('Sahi amount likhein.')
+    if (!amount || amount <= 0) return setOrdersMsg(t('bill.settle_amount_invalid'))
     if (settleMethod === 'udhaar' && !settleCustomerId) {
-      return setOrdersMsg('Udhaar settle ke liye customer chunna zaroori hai.')
+      return setOrdersMsg(t('bill.settle_udhaar_customer'))
     }
     if (settleMethod === 'points' && !settleCustomerId) {
-      return setOrdersMsg('Points settle ke liye customer chunna zaroori hai.')
+      return setOrdersMsg(t('bill.settle_points_customer'))
     }
     setSettleBusy(true)
     setOrdersMsg('')
     try {
       await recordPayment({ p_order_id: o.id, p_method: settleMethod, p_amount: amount, p_reference: null, p_customer_id: (settleMethod === 'udhaar' || settleMethod === 'points') ? settleCustomerId : null })
-      setOrdersMsg('Payment record ho gayi.')
+      setOrdersMsg(t('bill.payment_recorded'))
       setSettleId(null)
       refreshOrders()
     } catch (err) {
       const m = err.message || ''
-      if (m.includes('insufficient_points')) setOrdersMsg('Is customer ke points kam hain — Points se payment nahi ho sakti.')
-      else setOrdersMsg(`Settle nahi ho saka: ${m}`)
+      if (m.includes('insufficient_points')) setOrdersMsg(t('bill.settle_points_low'))
+      else setOrdersMsg(t('bill.settle_failed', { msg: m }))
     } finally {
       setSettleBusy(false)
     }
@@ -316,23 +339,23 @@ export default function Billing() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Billing{business ? ` — ${business.name}` : ''}</h1>
-        <p className="mt-1 text-white/60">Search karein, item tap karein, payment complete karein. Price aur deal server lagata hai.</p>
+        <h1 className="font-display text-3xl font-extrabold">{t('nav.billing')}{business ? ` — ${business.name}` : ''}</h1>
+        <p className="mt-1 text-white/60">{t('bill.subtitle')}</p>
 
         {loading ? (
-          <p className="mt-6 text-white/60">Loading…</p>
+          <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
           <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <p className="text-sm text-white/70">Billing ke liye pehle login karein.</p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login</a>
+            <p className="text-sm text-white/70">{t('bill.login_required')}</p>
+            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
           </div>
         ) : pinSession ? (
           <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <h2 className="font-display text-xl font-extrabold">Billing ke liye email login chahiye</h2>
+            <h2 className="font-display text-xl font-extrabold">{t('bill.pin_title')}</h2>
             <p className="mt-2 text-sm text-white/70">
-              Aap PIN session mein hain — orders sirf owner ke email login se place hote hain (server ownership check karta hai). Dashboard, reports aur tables dekh sakte hain, billing nahi.
+              {t('bill.pin_body')}
             </p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login karein</a>
+            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
           </div>
         ) : (
           <>
@@ -345,31 +368,31 @@ export default function Billing() {
                     without the business name, phone and footer is not a
                     real receipt. */}
                 <h2 className="font-display text-xl font-extrabold">{business.name}</h2>
-                {business.phone && <p className="mt-0.5 text-sm text-white/60">Phone: {business.phone}</p>}
+                {business.phone && <p className="mt-0.5 text-sm text-white/60">{t('common.phone')}: {business.phone}</p>}
                 {business.address && <p className="text-sm text-white/60">{business.address}</p>}
-                {business.ntn_strn && <p className="text-sm text-white/60">NTN / STRN: {business.ntn_strn}</p>}
+                {business.ntn_strn && <p className="text-sm text-white/60">{t('bill.ntn_label', { code: business.ntn_strn })}</p>}
                 <p className="mt-2 text-sm text-white/60">
                   {business.branding?.invoice_prefix
-                    ? `Invoice ${business.branding.invoice_prefix}${receipt.order_no}`
-                    : `Receipt — Order #${receipt.order_no}`}
+                    ? t('bill.invoice_label', { prefix: business.branding.invoice_prefix, no: receipt.order_no })
+                    : t('bill.receipt_label', { no: receipt.order_no })}
                 </p>
-                <p className="mt-1 text-sm text-white/60">Status: <span className="font-semibold text-lime">{voided ? 'voided' : receipt.status}</span></p>
+                <p className="mt-1 text-sm text-white/60">{t('common.status')}: <span className="font-semibold text-lime">{voided ? t('bill.status_voided') : statusLabel(receipt.status)}</span></p>
                 <div className="mt-4 space-y-2">
                   {receiptLines.map((l) => (
                     <div key={l.name} className="flex justify-between text-sm">
-                      <span>{l.qty} × {l.name}</span>
-                      <span className="tnum">Rs {Number(l.price) * l.qty}</span>
+                      <span>{fmtNum(l.qty)} × {l.name}</span>
+                      <span className="tnum">{fmtRs(Number(l.price) * l.qty)}</span>
                     </div>
                   ))}
                 </div>
                 <div className="mt-4 space-y-1 border-t border-white/10 pt-3 text-sm">
-                  <div className="flex justify-between"><span className="text-white/60">Subtotal</span><span className="tnum">{fmtRs(receipt.subtotal)}</span></div>
-                  <div className="flex justify-between"><span className="text-white/60">Discount (server deal)</span><span className="tnum">−{fmtRs(receipt.discount)}</span></div>
-                  <div className="flex justify-between"><span className="text-white/60">Tax</span><span className="tnum">{fmtRs(receipt.tax)}</span></div>
-                  <div className="flex justify-between font-bold"><span>Total (server — final)</span><span className="tnum text-lime">{fmtRs(receipt.total)}</span></div>
-                  <div className="flex justify-between"><span className="text-white/60">Paid</span><span className="tnum">{fmtRs(receipt.paid)}</span></div>
+                  <div className="flex justify-between"><span className="text-white/60">{t('bill.subtotal')}</span><span className="tnum">{fmtRs(receipt.subtotal)}</span></div>
+                  <div className="flex justify-between"><span className="text-white/60">{t('bill.discount')}</span><span className="tnum">−{fmtRs(receipt.discount)}</span></div>
+                  <div className="flex justify-between"><span className="text-white/60">{t('bill.tax')}</span><span className="tnum">{fmtRs(receipt.tax)}</span></div>
+                  <div className="flex justify-between font-bold"><span>{t('bill.total_final')}</span><span className="tnum text-lime">{fmtRs(receipt.total)}</span></div>
+                  <div className="flex justify-between"><span className="text-white/60">{t('bill.paid')}</span><span className="tnum">{fmtRs(receipt.paid)}</span></div>
                   {Number(receipt.total) > Number(receipt.paid) && (
-                    <div className="flex justify-between text-warn"><span>Baaki (balance due)</span><span className="tnum">{fmtRs(Number(receipt.total) - Number(receipt.paid))}</span></div>
+                    <div className="flex justify-between text-warn"><span>{t('bill.balance_due')}</span><span className="tnum">{fmtRs(Number(receipt.total) - Number(receipt.paid))}</span></div>
                   )}
                 </div>
                 {business.branding?.receipt_footer && (
@@ -377,22 +400,22 @@ export default function Billing() {
                 )}
                 {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
                 <div className="mt-5 flex flex-wrap gap-3">
-                  <button onClick={newOrder} className="rounded-full bg-lime px-5 py-3 font-bold text-ink">New order</button>
+                  <button onClick={newOrder} className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('bill.new_order')}</button>
                   {/* Print shows only when the printer is on (Settings;
                       defaults ON when never set). window.print() opens the
                       browser's native print dialog — in a headless/cloud
                       browser that dialog is never dismissed, so the click
                       looks frozen; on a real device it is a normal dialog. */}
                   {business.settings?.printer?.enabled !== false && (
-                    <button onClick={() => window.print()} className="rounded-full border border-white/20 px-5 py-3 font-semibold">Print receipt</button>
+                    <button onClick={() => window.print()} className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('bill.print_receipt')}</button>
                   )}
                   {!voided && (
                     <button onClick={voidReceipt} disabled={busy} className="rounded-full border border-bad/60 px-5 py-3 font-semibold text-bad disabled:opacity-50">
-                      Void this order
+                      {t('bill.void_order')}
                     </button>
                   )}
                 </div>
-                {voided && <p className="mt-3 text-sm text-ok">Void ho gaya — stock wapas aa gaya hai.</p>}
+                {voided && <p className="mt-3 text-sm text-ok">{t('bill.voided_note')}</p>}
               </div>
             ) : (
               <div className="mt-6 grid gap-6 lg:grid-cols-3">
@@ -400,18 +423,18 @@ export default function Billing() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Item search karein… (naam se)"
+                    placeholder={t('bill.search_placeholder')}
                     className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
                   />
                   <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                    <button onClick={() => setCatFilter('all')} className={catFilter === 'all' ? 'shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'shrink-0 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}>All</button>
+                    <button onClick={() => setCatFilter('all')} className={catFilter === 'all' ? 'shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'shrink-0 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}>{t('common.all')}</button>
                     {categories.map((c) => (
                       <button key={c.id} onClick={() => setCatFilter(c.id)} className={catFilter === c.id ? 'shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'shrink-0 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}>{c.name}</button>
                     ))}
                   </div>
                   {filtered.length === 0 ? (
                     <p className="mt-6 text-sm text-white/50">
-                      {products.length === 0 ? 'Abhi koi active product nahi — pehle Inventory mein products add karein.' : 'Koi item match nahi kar raha.'}
+                      {products.length === 0 ? t('bill.no_products') : t('bill.no_match')}
                     </p>
                   ) : (
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -419,7 +442,7 @@ export default function Billing() {
                         <button key={p.id} onClick={() => add(p)} className="rounded-2xl bg-midnight-card p-4 text-left hover:outline hover:outline-lime">
                           <div className="font-semibold">{p.name}</div>
                           <div className="tnum mt-1 text-lime">{fmtRs(p.price)}</div>
-                          <div className="mt-1 text-xs text-white/40">Stock: {Number(p.stock || 0)}</div>
+                          <div className="mt-1 text-xs text-white/40">{t('bill.stock', { count: Number(p.stock || 0) })}</div>
                         </button>
                       ))}
                     </div>
@@ -427,59 +450,59 @@ export default function Billing() {
                 </div>
 
                 <div className="rounded-2xl bg-midnight-card p-4">
-                  <h2 className="font-bold">Order</h2>
-                  {lines.length === 0 && <p className="mt-2 text-sm text-white/50">Tap items to add them.</p>}
+                  <h2 className="font-bold">{t('bill.order')}</h2>
+                  {lines.length === 0 && <p className="mt-2 text-sm text-white/50">{t('bill.empty_cart')}</p>}
                   {lines.map((l) => (
                     <div key={l.id} className="mt-3 flex items-center gap-2 text-sm">
-                      <span className="min-w-0 flex-1">{l.qty} × {l.name}</span>
-                      <button onClick={() => dec(l)} aria-label="Kam karein" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold">−</button>
-                      <button onClick={() => add(l)} aria-label="Barhayein" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold">+</button>
-                      <span className="tnum w-16 shrink-0 text-right">Rs {Number(l.price) * l.qty}</span>
-                      <button onClick={() => removeLine(l)} aria-label="Remove" className="shrink-0 text-white/50 hover:text-bad">✕</button>
+                      <span className="min-w-0 flex-1">{fmtNum(l.qty)} × {l.name}</span>
+                      <button onClick={() => dec(l)} aria-label={t('bill.dec_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold">−</button>
+                      <button onClick={() => add(l)} aria-label={t('bill.inc_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold">+</button>
+                      <span className="tnum w-16 shrink-0 text-right">{fmtRs(Number(l.price) * l.qty)}</span>
+                      <button onClick={() => removeLine(l)} aria-label={t('common.remove')} className="shrink-0 text-white/50 hover:text-bad">✕</button>
                     </div>
                   ))}
 
                   <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
-                    <label className="block text-xs font-semibold text-white/60">Order type
+                    <label className="block text-xs font-semibold text-white/60">{t('bill.order_type')}
                       <select value={orderType} onChange={(e) => setOrderType(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                        {ORDER_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                        {ORDER_TYPES.map((o) => <option key={o.value} value={o.value}>{t(o.labelKey)}</option>)}
                       </select>
                     </label>
                     {orderType === 'dinein' && tables.length > 0 && (
-                      <label className="block text-xs font-semibold text-white/60">Table
+                      <label className="block text-xs font-semibold text-white/60">{t('bill.table')}
                         <select value={tableId} onChange={(e) => setTableId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                          <option value="">No table</option>
-                          {tables.map((t) => {
-                            const o = orderByTable[t.id]
+                          <option value="">{t('bill.no_table')}</option>
+                          {tables.map((tb) => {
+                            const o = orderByTable[tb.id]
                             return (
-                              <option key={t.id} value={t.id}>
-                                {t.label}{o ? ` — Occupied · Order #${o.order_no} (${fmtRs(o.total)})` : ' (free)'}
+                              <option key={tb.id} value={tb.id}>
+                                {tb.label}{o ? t('bill.table_occupied', { no: o.order_no, total: fmtRs(o.total) }) : t('bill.table_free')}
                               </option>
                             )
                           })}
                         </select>
                       </label>
                     )}
-                    <label className="block text-xs font-semibold text-white/60">Waiter name (optional)
-                      <input value={waiter} onChange={(e) => setWaiter(e.target.value)} placeholder="Waiter ka naam" className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
+                    <label className="block text-xs font-semibold text-white/60">{t('bill.waiter')}
+                      <input value={waiter} onChange={(e) => setWaiter(e.target.value)} placeholder={t('bill.waiter_placeholder')} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
                     </label>
-                    <label className="block text-xs font-semibold text-white/60">Payment method
+                    <label className="block text-xs font-semibold text-white/60">{t('bill.payment_method')}
                       <select value={method} onChange={(e) => setMethod(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                        {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                        {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
                       </select>
                     </label>
                     {method === 'udhaar' && (
-                      <label className="block text-xs font-semibold text-white/60">Customer (Udhaar ke liye zaroori)
+                      <label className="block text-xs font-semibold text-white/60">{t('bill.customer_udhaar')}
                         <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                          <option value="">Customer chunein…</option>
+                          <option value="">{t('bill.customer_select')}</option>
                           {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                         </select>
                       </label>
                     )}
                     {method === 'points' && (
-                      <label className="block text-xs font-semibold text-white/60">Customer (Points ke liye zaroori — uske balance se deduct hoga)
+                      <label className="block text-xs font-semibold text-white/60">{t('bill.customer_points')}
                         <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                          <option value="">Customer chunein…</option>
+                          <option value="">{t('bill.customer_select')}</option>
                           {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                         </select>
                       </label>
@@ -487,12 +510,12 @@ export default function Billing() {
                   </div>
 
                   <div className="mt-4 flex justify-between border-t border-white/10 pt-3 font-bold">
-                    <span>Estimate total</span>
+                    <span>{t('bill.estimate_total')}</span>
                     <span className="tnum text-lime">{fmtRs(clientTotal)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-white/40">Ye estimate hai — server deal + tax laga kar final total batayega.</p>
+                  <p className="mt-1 text-xs text-white/40">{t('bill.estimate_note')}</p>
                   <button onClick={checkout} disabled={busy || lines.length === 0} className="mt-4 w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">
-                    {busy ? 'Placing…' : `Complete payment (${PAYMENT_METHODS.find((m) => m.value === method)?.label})`}
+                    {busy ? t('bill.placing') : t('bill.complete_payment', { method: methodLabel(method) })}
                   </button>
                   {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
                 </div>
@@ -505,12 +528,12 @@ export default function Billing() {
                 from the UI at all. */}
             <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-display text-xl font-extrabold">Orders</h2>
-                <button onClick={refreshOrders} className="ml-auto rounded-full border border-white/20 px-4 py-1.5 text-sm font-semibold">Refresh</button>
+                <h2 className="font-display text-xl font-extrabold">{t('bill.orders')}</h2>
+                <button onClick={refreshOrders} className="ml-auto rounded-full border border-white/20 px-4 py-1.5 text-sm font-semibold">{t('common.refresh')}</button>
               </div>
               {ordersMsg && <p className="mt-3 text-sm text-white/70">{ordersMsg}</p>}
               {orders.length === 0 ? (
-                <p className="mt-4 text-sm text-white/50">Abhi koi order nahi hai.</p>
+                <p className="mt-4 text-sm text-white/50">{t('bill.no_orders')}</p>
               ) : (
                 <div className="mt-4 space-y-3">
                   {orders.map((o) => {
@@ -518,56 +541,56 @@ export default function Billing() {
                     return (
                       <div key={o.id} className="rounded-2xl bg-midnight-card p-4">
                         <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-bold">Order #{o.order_no}</span>
-                          <span className="text-white/50">{o.type}{o.waiter_name ? ` · ${o.waiter_name}` : ''}</span>
-                          <span className={`ml-auto rounded-full px-3 py-1 text-xs font-bold capitalize ${o.status === 'paid' ? 'bg-ok/15 text-ok' : o.status === 'voided' ? 'bg-white/10 text-white/60' : 'bg-warn/15 text-warn'}`}>{o.status}</span>
+                          <span className="font-bold">{t('bill.order_no', { no: o.order_no })}</span>
+                          <span className="text-white/50">{typeLabel(o.type)}{o.waiter_name ? ` · ${o.waiter_name}` : ''}</span>
+                          <span className={`ml-auto rounded-full px-3 py-1 text-xs font-bold capitalize ${o.status === 'paid' ? 'bg-ok/15 text-ok' : o.status === 'voided' ? 'bg-white/10 text-white/60' : 'bg-warn/15 text-warn'}`}>{statusLabel(o.status)}</span>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-white/70">
-                          <span>Total <span className="tnum font-semibold text-white">{fmtRs(o.total)}</span></span>
-                          <span>Paid <span className="tnum font-semibold text-white">{fmtRs(o.paid)}</span></span>
+                          <span>{t('bill.total')} <span className="tnum font-semibold text-white">{fmtRs(o.total)}</span></span>
+                          <span>{t('bill.paid')} <span className="tnum font-semibold text-white">{fmtRs(o.paid)}</span></span>
                           {balance > 0 && o.status !== 'voided' && (
-                            <span className="font-semibold text-warn">Baaki {fmtRs(balance)}</span>
+                            <span className="font-semibold text-warn">{t('bill.balance', { amount: fmtRs(balance) })}</span>
                           )}
-                          <span className="text-white/40">{new Date(o.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                          <span className="text-white/40">{fmtDateTime(o.created_at)}</span>
                         </div>
                         {o.status !== 'voided' && (
                           <div className="mt-3 flex flex-wrap gap-2">
                             {balance > 0 && (
                               <button onClick={() => (settleId === o.id ? setSettleId(null) : openSettle(o))} disabled={settleBusy} className="rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
-                                {settleId === o.id ? 'Cancel' : 'Settle balance'}
+                                {settleId === o.id ? t('common.cancel') : t('bill.settle_balance')}
                               </button>
                             )}
-                            <button onClick={() => voidOrderRow(o.id)} disabled={settleBusy} className="rounded-full border border-bad/60 px-4 py-2 text-sm font-semibold text-bad disabled:opacity-50">Void</button>
+                            <button onClick={() => voidOrderRow(o.id)} disabled={settleBusy} className="rounded-full border border-bad/60 px-4 py-2 text-sm font-semibold text-bad disabled:opacity-50">{t('bill.void')}</button>
                           </div>
                         )}
                         {settleId === o.id && (
                           <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
-                            <label className="text-xs font-semibold text-white/60">Amount
+                            <label className="text-xs font-semibold text-white/60">{t('bill.amount')}
                               <input type="number" min="1" step="0.01" value={settleAmount} onChange={(e) => setSettleAmount(e.target.value)} className="mt-1 w-32 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none" />
                             </label>
-                            <label className="text-xs font-semibold text-white/60">Method
+                            <label className="text-xs font-semibold text-white/60">{t('bill.method')}
                               <select value={settleMethod} onChange={(e) => setSettleMethod(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                                {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                                {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
                               </select>
                             </label>
                             {settleMethod === 'udhaar' && (
-                              <label className="text-xs font-semibold text-white/60">Customer
+                              <label className="text-xs font-semibold text-white/60">{t('bill.customer')}
                                 <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                                  <option value="">Customer chunein…</option>
+                                  <option value="">{t('bill.customer_select')}</option>
                                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                                 </select>
                               </label>
                             )}
                             {settleMethod === 'points' && (
-                              <label className="text-xs font-semibold text-white/60">Customer (Points)
+                              <label className="text-xs font-semibold text-white/60">{t('bill.customer_points_label')}
                                 <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                                  <option value="">Customer chunein…</option>
+                                  <option value="">{t('bill.customer_select')}</option>
                                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                                 </select>
                               </label>
                             )}
                             <button onClick={() => settleOrderRow(o)} disabled={settleBusy} className="rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
-                              {settleBusy ? 'Saving…' : 'Record payment'}
+                              {settleBusy ? t('common.saving') : t('bill.record_payment')}
                             </button>
                           </div>
                         )}
@@ -580,7 +603,7 @@ export default function Billing() {
           </>
         )}
         <p className="mt-6">
-          <a href="#/pos" className="text-lime">← Back to dashboard</a>
+          <a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a>
         </p>
       </div>
     </div>

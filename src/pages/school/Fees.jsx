@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 import { recordFeeCollection } from '../../lib/api'
 
@@ -9,6 +10,8 @@ import { recordFeeCollection } from '../../lib/api'
 // through the record_fee_collection RPC (added by a separate SQL migration);
 // the RPC returns the updated paid / balance / status — the server is the
 // source of truth, never a client-computed value.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// money renders with fmtRs, counts with fmtNum, dates with fmtDate.
 const inputCls =
   'w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60'
 
@@ -20,12 +23,9 @@ const statusCls = {
   paid: 'bg-lime/15 text-lime',
 }
 
-function rs(n) {
-  return `Rs ${Number(n || 0).toLocaleString('en-PK')}`
-}
-
 export default function Fees() {
   const { business: biz, businesses, switchBusiness, loading: bizLoading } = useBusiness()
+  const { t, fmtNum, fmtRs, fmtDate } = useLang()
   const [vouchers, setVouchers] = useState([])
   const [heads, setHeads] = useState([])
   const [loading, setLoading] = useState(true)
@@ -39,6 +39,14 @@ export default function Fees() {
   const [headForm, setHeadForm] = useState({ name: '', amount: '' })
   const [headMsg, setHeadMsg] = useState('')
   const [msg, setMsg] = useState('')
+
+  // Status label: translated when the status has a dict key, else the raw
+  // status value (data fallback, never a raw key).
+  function statusLabel(status) {
+    const k = `fees.status_${status || ''}`
+    const v = t(k)
+    return v !== k ? v : (status || '—')
+  }
 
   useEffect(() => {
     if (!biz) return
@@ -85,7 +93,7 @@ export default function Fees() {
     if (!biz || !selected) return
     const amt = Number(amount)
     if (!amt || amt <= 0) {
-      setCollectMsg('Sahi amount likhein.')
+      setCollectMsg(t('fees.amount_invalid'))
       return
     }
     setCollecting(true)
@@ -104,7 +112,10 @@ export default function Fees() {
       const balance = res?.balance ?? res?.p_balance
       const status = res?.status ?? res?.p_status
       setCollectMsg(
-        `Fee record ho gayi.${paid != null ? ` Paid: ${rs(paid)}.` : ''}${balance != null ? ` Balance: ${rs(balance)}.` : ''}${status ? ` Status: ${status}.` : ''}`
+        t('fees.collected') +
+        (paid != null ? ` ${t('fees.collected_paid', { amount: fmtRs(paid) })}` : '') +
+        (balance != null ? ` ${t('fees.collected_balance', { amount: fmtRs(balance) })}` : '') +
+        (status ? ` ${t('fees.collected_status', { status: statusLabel(status) })}` : '')
       )
       setSelected(null)
       setAmount('')
@@ -113,9 +124,9 @@ export default function Fees() {
       const m = err.message || ''
       setCollectMsg(
         /could not find function|function .* does not exist/i.test(m)
-          ? 'Fee collection backend abhi connect ho raha hai — please try again after the next deploy.'
+          ? t('fees.backend_connecting')
           : m.includes('invalid_amount')
-            ? 'Amount voucher ke balance se zyada hai ya 0 hai — sahi amount likhein.'
+            ? t('fees.amount_too_high')
             : m
       )
     } finally {
@@ -127,7 +138,7 @@ export default function Fees() {
     e.preventDefault()
     if (!biz) return
     if (!headForm.name.trim() || !Number(headForm.amount)) {
-      setHeadMsg('Fee head ka naam aur amount likhein.')
+      setHeadMsg(t('fees.head_required'))
       return
     }
     const { error } = await supabase.from('fee_heads').insert({
@@ -140,20 +151,21 @@ export default function Fees() {
       return
     }
     setHeadForm({ name: '', amount: '' })
-    setHeadMsg('Fee head add ho gaya.')
+    setHeadMsg(t('fees.head_added'))
     loadAll(biz.id)
   }
 
   if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Fees</h1>
+        <h1 className="font-display text-3xl font-extrabold">{t('fees.title')}</h1>
         <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/80">
-          Fees dekhne ya collect karne ke liye pehle{' '}
-          <a href="#/login" className="font-semibold text-lime">email/password se login karein</a>.
+          {t('fees.login_a')}
+          <a href="#/login" className="font-semibold text-lime">{t('stu.login_link')}</a>
+          {t('stu.login_b')}
         </p>
         <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          Back to dashboard
+          {t('common.back_to_dashboard')}
         </a>
       </div>
     )
@@ -163,24 +175,24 @@ export default function Fees() {
     <div className="min-h-screen">
       <PosNav business={biz} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={false} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="font-display text-3xl font-extrabold">Fees — {biz?.name || ''}</h1>
-      <p className="mt-1 text-white/60">Fee vouchers, collection aur fee heads.</p>
+      <h1 className="font-display text-3xl font-extrabold">{t('fees.title')} — {biz?.name || ''}</h1>
+      <p className="mt-1 text-white/60">{t('fees.subtitle')}</p>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-2xl bg-midnight-card p-4">
-          <div className="text-sm text-white/60">Total outstanding</div>
-          <div className="tnum mt-1 text-2xl font-bold text-lime">{rs(outstanding)}</div>
+          <div className="text-sm text-white/60">{t('fees.total_outstanding')}</div>
+          <div className="tnum mt-1 text-2xl font-bold text-lime">{fmtRs(outstanding)}</div>
         </div>
         <div className="rounded-2xl bg-midnight-card p-4">
-          <div className="text-sm text-white/60">Pending vouchers</div>
+          <div className="text-sm text-white/60">{t('fees.pending_vouchers')}</div>
           <div className="tnum mt-1 text-2xl font-bold text-lime">
-            {vouchers.filter((v) => v.status === 'pending').length}
+            {fmtNum(vouchers.filter((v) => v.status === 'pending').length)}
           </div>
         </div>
         <div className="rounded-2xl bg-midnight-card p-4">
-          <div className="text-sm text-white/60">Partial / Paid</div>
+          <div className="text-sm text-white/60">{t('fees.partial_paid')}</div>
           <div className="tnum mt-1 text-2xl font-bold text-lime">
-            {vouchers.filter((v) => v.status === 'partial').length} / {vouchers.filter((v) => v.status === 'paid').length}
+            {fmtNum(vouchers.filter((v) => v.status === 'partial').length)} / {fmtNum(vouchers.filter((v) => v.status === 'paid').length)}
           </div>
         </div>
       </div>
@@ -189,39 +201,39 @@ export default function Fees() {
 
       {/* Vouchers */}
       <div className="mt-8 flex flex-wrap items-center gap-2">
-        <h2 className="font-display text-xl font-extrabold">Fee vouchers</h2>
+        <h2 className="font-display text-xl font-extrabold">{t('fees.vouchers')}</h2>
         <div className="ml-auto flex gap-2">
           {['all', 'pending', 'partial', 'paid'].map((s) => (
             <button
               key={s}
               onClick={() => setStatusFilter(s)}
-              className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
+              className={`rounded-full px-4 py-2 text-sm font-semibold ${
                 statusFilter === s ? 'bg-lime text-ink' : 'border border-white/20 text-white/70'
               }`}
             >
-              {s}
+              {s === 'all' ? t('common.all') : statusLabel(s)}
             </button>
           ))}
         </div>
       </div>
 
       {loading ? (
-        <p className="mt-6 text-white/60">Loading…</p>
+        <p className="mt-6 text-white/60">{t('common.loading')}</p>
       ) : filtered.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">Koi voucher nahi mila.</p>
+        <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('fees.empty_vouchers')}</p>
       ) : (
         <div className="mt-4 overflow-x-auto rounded-2xl bg-midnight-card">
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead>
               <tr className="border-b border-white/10 text-white/50">
-                <th className="px-4 py-3 font-semibold">Student</th>
-                <th className="px-4 py-3 font-semibold">Month</th>
-                <th className="px-4 py-3 font-semibold">Particulars</th>
-                <th className="px-4 py-3 font-semibold">Total</th>
-                <th className="px-4 py-3 font-semibold">Paid</th>
-                <th className="px-4 py-3 font-semibold">Balance</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">Due date</th>
+                <th className="px-4 py-3 font-semibold">{t('fees.th_student')}</th>
+                <th className="px-4 py-3 font-semibold">{t('fees.th_month')}</th>
+                <th className="px-4 py-3 font-semibold">{t('fees.th_particulars')}</th>
+                <th className="px-4 py-3 font-semibold">{t('common.total')}</th>
+                <th className="px-4 py-3 font-semibold">{t('fees.th_paid')}</th>
+                <th className="px-4 py-3 font-semibold">{t('fees.th_balance')}</th>
+                <th className="px-4 py-3 font-semibold">{t('common.status')}</th>
+                <th className="px-4 py-3 font-semibold">{t('fees.th_due')}</th>
                 <th className="px-4 py-3 font-semibold"></th>
               </tr>
             </thead>
@@ -232,25 +244,25 @@ export default function Fees() {
                   <td className="px-4 py-3">{v.month}</td>
                   <td className="px-4 py-3 text-white/70">
                     {Array.isArray(v.particulars)
-                      ? v.particulars.map((p) => `${p.head}: ${rs(p.amount)}`).join(', ')
+                      ? v.particulars.map((p) => `${p.head}: ${fmtRs(p.amount)}`).join(', ')
                       : '—'}
                   </td>
-                  <td className="tnum px-4 py-3">{rs(v.total)}</td>
-                  <td className="tnum px-4 py-3">{rs(v.paid)}</td>
-                  <td className="tnum px-4 py-3 font-semibold">{rs(v.balance)}</td>
+                  <td className="tnum px-4 py-3">{fmtRs(v.total)}</td>
+                  <td className="tnum px-4 py-3">{fmtRs(v.paid)}</td>
+                  <td className="tnum px-4 py-3 font-semibold">{fmtRs(v.balance)}</td>
                   <td className="px-4 py-3">
-                    <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${statusCls[v.status] || 'bg-white/10 text-white/70'}`}>
-                      {v.status}
+                    <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusCls[v.status] || 'bg-white/10 text-white/70'}`}>
+                      {statusLabel(v.status)}
                     </span>
                   </td>
-                  <td className="px-4 py-3">{v.due_date || '—'}</td>
+                  <td className="px-4 py-3">{v.due_date ? fmtDate(v.due_date) : '—'}</td>
                   <td className="px-4 py-3">
                     <button
                       onClick={() => openCollect(v)}
                       disabled={v.status === 'paid'}
                       className="rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink disabled:opacity-40"
                     >
-                      Collect fee
+                      {t('fees.collect')}
                     </button>
                   </td>
                 </tr>
@@ -264,22 +276,22 @@ export default function Fees() {
       {selected && (
         <form onSubmit={collectFee} className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
           <h2 className="font-display text-xl font-extrabold">
-            Collect fee — {selected.students?.name || ''} ({selected.month})
+            {t('fees.collect_title', { name: selected.students?.name || '', month: selected.month })}
           </h2>
           <p className="mt-1 text-sm text-white/60">
-            Total {rs(selected.total)} · Paid {rs(selected.paid)} · Balance {rs(selected.balance)}
+            {t('fees.collect_summary', { total: fmtRs(selected.total), paid: fmtRs(selected.paid), balance: fmtRs(selected.balance) })}
           </p>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <label className="text-sm text-white/60">
-              Amount (Rs)
+              {t('fees.amount')}
               <input
                 type="number" min="1" step="1" value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className={`${inputCls} mt-1`} placeholder="Amount"
+                className={`${inputCls} mt-1`} placeholder={t('fees.ph_amount')}
               />
             </label>
             <label className="text-sm text-white/60">
-              Payment method
+              {t('fees.method')}
               <select value={method} onChange={(e) => setMethod(e.target.value)} className={`${inputCls} mt-1`}>
                 {METHODS.map((m) => (
                   <option key={m} value={m} className="bg-midnight text-white">{m}</option>
@@ -287,21 +299,21 @@ export default function Fees() {
               </select>
             </label>
             <label className="text-sm text-white/60">
-              Fee head
+              {t('fees.head')}
               <select value={headName} onChange={(e) => setHeadName(e.target.value)} className={`${inputCls} mt-1`}>
                 {heads.map((h) => (
                   <option key={h.id} value={h.name} className="bg-midnight text-white">{h.name}</option>
                 ))}
-                {heads.length === 0 && <option value="" className="bg-midnight text-white">No fee head yet</option>}
+                {heads.length === 0 && <option value="" className="bg-midnight text-white">{t('fees.no_head')}</option>}
               </select>
             </label>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={collecting} className="rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
-              {collecting ? 'Saving…' : 'Fee collect karein'}
+              {collecting ? t('common.saving') : t('fees.collect_btn')}
             </button>
             <button type="button" onClick={() => setSelected(null)} className="rounded-full border border-white/20 px-5 py-3 font-semibold">
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
           {collectMsg && <p className="mt-3 text-sm text-white/80">{collectMsg}</p>}
@@ -309,15 +321,15 @@ export default function Fees() {
       )}
 
       {/* Fee heads */}
-      <h2 className="mt-10 font-display text-xl font-extrabold">Fee heads</h2>
+      <h2 className="mt-10 font-display text-xl font-extrabold">{t('fees.heads')}</h2>
       {heads.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">Abhi koi fee head nahi hai.</p>
+        <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('fees.empty_heads')}</p>
       ) : (
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {heads.map((h) => (
             <div key={h.id} className="rounded-2xl bg-midnight-card p-4">
               <div className="font-semibold">{h.name}</div>
-              <div className="tnum mt-1 text-xl font-bold text-lime">{rs(h.amount)}</div>
+              <div className="tnum mt-1 text-xl font-bold text-lime">{fmtRs(h.amount)}</div>
             </div>
           ))}
         </div>
@@ -325,19 +337,19 @@ export default function Fees() {
       <form onSubmit={addHead} className="mt-4 flex flex-wrap gap-2">
         <input
           value={headForm.name} onChange={(e) => setHeadForm((f) => ({ ...f, name: e.target.value }))}
-          placeholder="New fee head name" className="w-64 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
+          placeholder={t('fees.ph_head_name')} className="w-64 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
         />
         <input
           type="number" min="0" step="1" value={headForm.amount}
           onChange={(e) => setHeadForm((f) => ({ ...f, amount: e.target.value }))}
-          placeholder="Amount (Rs)" className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
+          placeholder={t('fees.ph_head_amount')} className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
         />
-        <button className="rounded-full bg-lime px-5 py-3 font-bold text-ink">Add fee head</button>
+        <button className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('fees.add_head')}</button>
       </form>
       {headMsg && <p className="mt-3 text-sm text-white/80">{headMsg}</p>}
 
       <a href="#/pos/dashboard" className="mt-8 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        Back to dashboard
+        {t('common.back_to_dashboard')}
       </a>
     </div>
     </div>

@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 
 // Customers — list with search, add-customer form, click a customer to see
 // their udhaar ledger (debit/credit + computed balance) and loyalty points.
 // Udhaar entries are plain inserts into customer_ledger.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts/dates render with fmtNum/fmtDateTime so Urdu mode shows
+// Urdu-Indic digits.
 const EMPTY_FORM = { name: '', phone: '', area: '', notes: '' }
 
 export default function Customers() {
   const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
+  const { t, fmtNum, fmtDateTime } = useLang()
   const [customers, setCustomers] = useState([])
   const [search, setSearch] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
@@ -29,7 +34,7 @@ export default function Customers() {
 
   useEffect(() => {
     if (!business?.id || pinSession) return
-    loadCustomers(business.id).catch((e) => setErr(e.message || 'Customers load nahi ho sake.'))
+    loadCustomers(business.id).catch((e) => setErr(e.message || t('cust.load_failed')))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business?.id, pinSession])
 
@@ -55,7 +60,7 @@ export default function Customers() {
 
   async function addCustomer(e) {
     e.preventDefault()
-    if (!form.name.trim()) return setMsg('Customer ka naam lazmi hai.')
+    if (!form.name.trim()) return setMsg(t('cust.name_required'))
     setBusy(true)
     setMsg('')
     try {
@@ -68,10 +73,10 @@ export default function Customers() {
       })
       if (error) throw error
       setForm(EMPTY_FORM)
-      setMsg('Customer add ho gaya.')
+      setMsg(t('cust.added'))
       await loadCustomers(business.id)
     } catch (e2) {
-      setMsg(`Add nahi ho saka: ${e2.message}`)
+      setMsg(t('cust.add_failed', { msg: e2.message }))
     } finally {
       setBusy(false)
     }
@@ -80,7 +85,7 @@ export default function Customers() {
   async function addUdhaar(e) {
     e.preventDefault()
     if (!selected) return
-    if (Number(udhaar.amount) <= 0) return setMsg('Amount 0 se zyada honi chahiye.')
+    if (Number(udhaar.amount) <= 0) return setMsg(t('cust.amount_required', { zero: 0 }))
     setBusy(true)
     setMsg('')
     try {
@@ -93,10 +98,10 @@ export default function Customers() {
       })
       if (error) throw error
       setUdhaar({ kind: 'debit', amount: '', note: '' })
-      setMsg('Udhaar entry save ho gayi.')
+      setMsg(t('cust.udhaar_saved'))
       await selectCustomer(selected)
     } catch (e2) {
-      setMsg(`Entry save nahi ho saki: ${e2.message}`)
+      setMsg(t('cust.entry_failed', { msg: e2.message }))
     } finally {
       setBusy(false)
     }
@@ -108,31 +113,31 @@ export default function Customers() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Customers</h1>
-        <p className="mt-1 text-white/60">Customer record, udhaar ledger aur loyalty points.</p>
+        <h1 className="font-display text-3xl font-extrabold">{t('nav.customers')}</h1>
+        <p className="mt-1 text-white/60">{t('cust.subtitle')}</p>
         {loading ? (
-          <p className="mt-6 text-white/60">Loading…</p>
+          <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
-          <p className="mt-6 text-sm text-white/70">Customers dekhne ke liye pehle <a href="#/login" className="font-semibold text-lime">login karein</a>.</p>
+          <p className="mt-6 text-sm text-white/70">{t('cust.login_prompt')} <a href="#/login" className="font-semibold text-lime">{t('cust.login_link')}</a></p>
         ) : pinSession ? (
           <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <p className="text-sm text-white/70">Customers PIN session mein available nahi — dekhne ke liye email login chahiye.</p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login karein</a>
+            <p className="text-sm text-white/70">{t('cust.pin_blocked')}</p>
+            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
           </div>
         ) : (
           <>
             {err && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
             <div className="mt-6 grid gap-6 lg:grid-cols-3">
               <div className="lg:col-span-2">
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search naam, phone ya area…" className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('cust.search_ph')} className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
                 {filtered.length === 0 ? (
-                  <p className="mt-6 text-sm text-white/50">Koi customer nahi mila.</p>
+                  <p className="mt-6 text-sm text-white/50">{t('cust.no_customers')}</p>
                 ) : (
                   <div className="mt-4 space-y-2">
                     {filtered.map((c) => (
                       <button key={c.id} onClick={() => selectCustomer(c)} className={`block w-full rounded-2xl p-4 text-left ${selected?.id === c.id ? 'bg-midnight-card outline outline-lime' : 'bg-midnight-card hover:outline hover:outline-lime'}`}>
                         <div className="font-semibold">{c.name}</div>
-                        <div className="mt-1 text-sm text-white/50">{c.phone || 'No phone'}{c.area ? ` · ${c.area}` : ''}</div>
+                        <div className="mt-1 text-sm text-white/50">{c.phone || t('cust.no_phone')}{c.area ? ` · ${c.area}` : ''}</div>
                       </button>
                     ))}
                   </div>
@@ -140,22 +145,22 @@ export default function Customers() {
 
                 {selected && (
                   <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                    <h2 className="font-display text-lg font-extrabold">{selected.name} — ledger</h2>
+                    <h2 className="font-display text-lg font-extrabold">{t('cust.ledger_title', { name: selected.name })}</h2>
                     <div className="mt-2 flex flex-wrap gap-4 text-sm">
-                      <span>Balance (udhaar): <span className={`tnum font-bold ${balance > 0 ? 'text-warn' : 'text-lime'}`}>{fmtRs(balance)}</span></span>
-                      <span>Loyalty points: <span className="tnum font-bold text-lime">{points ?? 0}</span></span>
+                      <span>{t('cust.balance')} <span className={`tnum font-bold ${balance > 0 ? 'text-warn' : 'text-lime'}`}>{fmtRs(balance)}</span></span>
+                      <span>{t('cust.loyalty_points')} <span className="tnum font-bold text-lime">{fmtNum(points ?? 0)}</span></span>
                     </div>
-                    <p className="mt-1 text-xs text-white/40">Debit = customer par baaki barha; Credit = payment aayi, baaki kam hua. (Rs 100 spent = 1 point, 1 point = Rs 1.)</p>
+                    <p className="mt-1 text-xs text-white/40">{t('cust.points_note')}</p>
                     {ledger.length === 0 ? (
-                      <p className="mt-3 text-sm text-white/50">Abhi koi ledger entry nahi.</p>
+                      <p className="mt-3 text-sm text-white/50">{t('cust.no_ledger')}</p>
                     ) : (
                       <div className="mt-3 space-y-2">
                         {ledger.map((r) => (
                           <div key={r.id} className="flex justify-between gap-2 text-sm">
                             <span className="min-w-0 flex-1">
-                              <span className={r.kind === 'debit' ? 'font-semibold text-warn' : 'font-semibold text-ok'}>{r.kind === 'debit' ? 'Debit' : 'Credit'}</span>
+                              <span className={r.kind === 'debit' ? 'font-semibold text-warn' : 'font-semibold text-ok'}>{r.kind === 'debit' ? t('cust.debit') : t('cust.credit')}</span>
                               {r.note ? ` — ${r.note}` : ''}
-                              <span className="block text-xs text-white/40">{new Date(r.created_at).toLocaleString('en-PK')}</span>
+                              <span className="block text-xs text-white/40">{fmtDateTime(r.created_at)}</span>
                             </span>
                             <span className="tnum shrink-0">{fmtRs(r.amount)}</span>
                           </div>
@@ -164,31 +169,31 @@ export default function Customers() {
                     )}
                     <form onSubmit={addUdhaar} className="mt-4 flex flex-wrap gap-2">
                       <select value={udhaar.kind} onChange={(e) => setUdhaar({ ...udhaar, kind: e.target.value })} className="rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                        <option value="debit">Debit (udhaar barhayein)</option>
-                        <option value="credit">Credit (payment aayi)</option>
+                        <option value="debit">{t('cust.debit_option')}</option>
+                        <option value="credit">{t('cust.credit_option')}</option>
                       </select>
-                      <input type="number" min="0" step="0.01" value={udhaar.amount} onChange={(e) => setUdhaar({ ...udhaar, amount: e.target.value })} placeholder="Amount (Rs)" className="w-36 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
-                      <input value={udhaar.note} onChange={(e) => setUdhaar({ ...udhaar, note: e.target.value })} placeholder="Note (optional)" className="min-w-40 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
-                      <button disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">Save entry</button>
+                      <input type="number" min="0" step="0.01" value={udhaar.amount} onChange={(e) => setUdhaar({ ...udhaar, amount: e.target.value })} placeholder={t('cust.amount_ph')} className="w-36 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
+                      <input value={udhaar.note} onChange={(e) => setUdhaar({ ...udhaar, note: e.target.value })} placeholder={t('cust.note_ph')} className="min-w-40 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
+                      <button disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">{t('cust.save_entry')}</button>
                     </form>
                   </div>
                 )}
               </div>
               <div className="h-fit rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">Add customer</h2>
+                <h2 className="font-bold">{t('cust.add_title')}</h2>
                 <form onSubmit={addCustomer} className="mt-3 space-y-3">
-                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name *" className={inputCls} />
-                  <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone" className={inputCls} />
-                  <input value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} placeholder="Area" className={inputCls} />
-                  <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Notes (optional)" className={inputCls} />
-                  <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? 'Adding…' : 'Add customer'}</button>
+                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('cust.name_ph')} className={inputCls} />
+                  <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder={t('cust.phone_ph')} className={inputCls} />
+                  <input value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} placeholder={t('cust.area_ph')} className={inputCls} />
+                  <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={t('cust.notes_ph')} className={inputCls} />
+                  <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? t('cust.adding') : t('cust.add_button')}</button>
                   {msg && <p className="text-sm text-white/70">{msg}</p>}
                 </form>
               </div>
             </div>
           </>
         )}
-        <p className="mt-6"><a href="#/pos" className="text-lime">← Back to dashboard</a></p>
+        <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>
       </div>
     </div>
   )

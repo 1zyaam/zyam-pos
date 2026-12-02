@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 
 // Reports — date range (default today, LOCAL date): total sale, orders
 // count, profit (total − cost_total), discount given, payment-method
 // breakdown, top items, low-stock list, CSV export (built in-browser).
 // Sale/orders/profit count PAID orders only — open orders are not sales yet.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts render with fmtNum so Urdu mode shows Urdu-Indic digits.
+// CSV headers are translated too (same keys as the on-screen labels).
 function todayStr() {
   // Local date, NOT UTC: toISOString() is UTC, so in PKT mornings it
   // returned yesterday and "today" showed no sales.
@@ -19,6 +23,7 @@ function todayStr() {
 
 export default function Reports() {
   const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
+  const { t, fmtNum } = useLang()
   const [from, setFrom] = useState(todayStr())
   const [to, setTo] = useState(todayStr())
   const [summary, setSummary] = useState(null)
@@ -66,7 +71,7 @@ export default function Reports() {
       setPayBreakdown(Object.entries(byMethod).map(([method, amount]) => ({ method, amount })).sort((a, b) => b.amount - a.amount))
       const byItem = {}
       for (const it of items) {
-        const name = it.products?.name || 'Item'
+        const name = it.products?.name || t('rep.item')
         if (!byItem[name]) byItem[name] = { name, qty: 0, revenue: 0 }
         byItem[name].qty += Number(it.qty || 0)
         byItem[name].revenue += Number(it.line_total || 0)
@@ -74,7 +79,7 @@ export default function Reports() {
       setTopItems(Object.values(byItem).sort((a, b) => b.revenue - a.revenue).slice(0, 10))
       setLowStock((products || []).filter((p) => Number(p.stock || 0) <= Number(p.low_stock_at || 0)))
     } catch (e) {
-      setErr(e.message || 'Report load nahi ho saka.')
+      setErr(e.message || t('rep.load_failed'))
     } finally {
       setBusy(false)
     }
@@ -88,20 +93,20 @@ export default function Reports() {
   function exportCsv() {
     if (!summary) return
     const rows = [
-      ['Zyam POS report', `${from} to ${to}`, business?.name || ''],
-      ['Total sale', summary.sale],
-      ['Orders', summary.count],
-      ['Profit (total - cost)', summary.profit],
-      ['Discount given', summary.discount],
+      [t('rep.csv_title'), t('rep.csv_range', { from, to }), business?.name || ''],
+      [t('rep.csv_total_sale'), summary.sale],
+      [t('rep.csv_orders'), summary.count],
+      [t('rep.csv_profit'), summary.profit],
+      [t('rep.csv_discount'), summary.discount],
       [],
-      ['Order no', 'Date', 'Status', 'Total'],
+      [t('rep.csv_order_no'), t('rep.csv_date'), t('rep.csv_status'), t('rep.csv_total')],
       ...summary.orders.map((o) => [o.order_no, new Date(o.created_at).toISOString(), o.status, o.total]),
       [],
-      ['Payment method', 'Amount'],
+      [t('rep.csv_method'), t('rep.csv_amount')],
       ...payBreakdown.map((p) => [p.method, p.amount]),
       [],
-      ['Top item', 'Qty', 'Revenue'],
-      ...topItems.map((t) => [t.name, t.qty, t.revenue]),
+      [t('rep.csv_top_item'), t('rep.csv_qty'), t('rep.csv_revenue')],
+      ...topItems.map((it) => [it.name, it.qty, it.revenue]),
     ]
     const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
@@ -119,38 +124,38 @@ export default function Reports() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Reports</h1>
-        <p className="mt-1 text-white/60">Sale, profit, payment methods aur top items — sab live data se.</p>
+        <h1 className="font-display text-3xl font-extrabold">{t('nav.reports')}</h1>
+        <p className="mt-1 text-white/60">{t('rep.subtitle')}</p>
         {loading ? (
-          <p className="mt-6 text-white/60">Loading…</p>
+          <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
-          <p className="mt-6 text-sm text-white/70">Reports dekhne ke liye pehle <a href="#/login" className="font-semibold text-lime">login karein</a>.</p>
+          <p className="mt-6 text-sm text-white/70">{t('rep.login_prompt')} <a href="#/login" className="font-semibold text-lime">{t('rep.login_link')}</a></p>
         ) : pinSession ? (
           <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <p className="text-sm text-white/70">Reports PIN session mein available nahi — dekhne ke liye email login chahiye.</p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login karein</a>
+            <p className="text-sm text-white/70">{t('rep.pin_blocked')}</p>
+            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
           </div>
         ) : (
           <>
             <div className="mt-6 flex flex-wrap items-end gap-2">
-              <label className="text-xs text-white/60">From
+              <label className="text-xs text-white/60">{t('rep.from')}
                 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`${inputCls} ml-2`} />
               </label>
-              <label className="text-xs text-white/60">To
+              <label className="text-xs text-white/60">{t('rep.to')}
                 <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`${inputCls} ml-2`} />
               </label>
-              <button onClick={load} disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">{busy ? 'Loading…' : 'Load report'}</button>
-              <button onClick={exportCsv} disabled={!summary} className="rounded-full border border-white/20 px-5 py-2 font-semibold disabled:opacity-50">CSV export</button>
+              <button onClick={load} disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">{busy ? t('common.loading') : t('rep.load_button')}</button>
+              <button onClick={exportCsv} disabled={!summary} className="rounded-full border border-white/20 px-5 py-2 font-semibold disabled:opacity-50">{t('rep.csv_export')}</button>
             </div>
             {err && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
             {summary && (
               <>
                 <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {[
-                    ['Total sale', fmtRs(summary.sale)],
-                    ['Orders', String(summary.count)],
-                    ['Profit (sale − cost)', fmtRs(summary.profit)],
-                    ['Discount given', fmtRs(summary.discount)],
+                    [t('rep.total_sale'), fmtRs(summary.sale)],
+                    [t('rep.orders'), fmtNum(summary.count)],
+                    [t('rep.profit'), fmtRs(summary.profit)],
+                    [t('rep.discount'), fmtRs(summary.discount)],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-2xl bg-midnight-card p-4">
                       <div className="text-sm text-white/60">{label}</div>
@@ -160,9 +165,9 @@ export default function Reports() {
                 </div>
                 <div className="mt-6 grid gap-6 lg:grid-cols-3">
                   <div className="rounded-2xl bg-midnight-card p-4">
-                    <h2 className="font-bold">Payment methods</h2>
+                    <h2 className="font-bold">{t('rep.payment_methods')}</h2>
                     {payBreakdown.length === 0 ? (
-                      <p className="mt-2 text-sm text-white/50">Is period mein koi payment nahi.</p>
+                      <p className="mt-2 text-sm text-white/50">{t('rep.no_payments')}</p>
                     ) : payBreakdown.map((p) => (
                       <div key={p.method} className="mt-2 flex justify-between text-sm">
                         <span className="capitalize">{p.method}</span>
@@ -171,24 +176,24 @@ export default function Reports() {
                     ))}
                   </div>
                   <div className="rounded-2xl bg-midnight-card p-4">
-                    <h2 className="font-bold">Top items</h2>
+                    <h2 className="font-bold">{t('rep.top_items')}</h2>
                     {topItems.length === 0 ? (
-                      <p className="mt-2 text-sm text-white/50">Is period mein koi sale nahi.</p>
-                    ) : topItems.map((t) => (
-                      <div key={t.name} className="mt-2 flex justify-between gap-2 text-sm">
-                        <span className="min-w-0 flex-1">{t.name} <span className="text-white/40">× {t.qty}</span></span>
-                        <span className="tnum shrink-0">{fmtRs(t.revenue)}</span>
+                      <p className="mt-2 text-sm text-white/50">{t('rep.no_sales')}</p>
+                    ) : topItems.map((it) => (
+                      <div key={it.name} className="mt-2 flex justify-between gap-2 text-sm">
+                        <span className="min-w-0 flex-1">{it.name} <span className="text-white/40">× {fmtNum(it.qty)}</span></span>
+                        <span className="tnum shrink-0">{fmtRs(it.revenue)}</span>
                       </div>
                     ))}
                   </div>
                   <div className="rounded-2xl bg-midnight-card p-4">
-                    <h2 className="font-bold">Low stock</h2>
+                    <h2 className="font-bold">{t('rep.low_stock')}</h2>
                     {lowStock.length === 0 ? (
-                      <p className="mt-2 text-sm text-white/50">Koi item low stock par nahi.</p>
+                      <p className="mt-2 text-sm text-white/50">{t('rep.no_low_stock')}</p>
                     ) : lowStock.map((p) => (
                       <div key={p.name} className="mt-2 flex justify-between text-sm">
                         <span>{p.name}</span>
-                        <span className="tnum text-warn">{Number(p.stock || 0)} left</span>
+                        <span className="tnum text-warn">{t('rep.left', { count: Number(p.stock || 0) })}</span>
                       </div>
                     ))}
                   </div>
@@ -197,7 +202,7 @@ export default function Reports() {
             )}
           </>
         )}
-        <p className="mt-6"><a href="#/pos" className="text-lime">← Back to dashboard</a></p>
+        <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>
       </div>
     </div>
   )

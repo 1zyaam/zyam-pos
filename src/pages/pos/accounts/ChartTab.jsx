@@ -1,7 +1,9 @@
 // Chart of Accounts tab — tree with balances, add-account form, inline
 // rename, deactivate/reactivate. Split out of Accounts.jsx (2026-12-02).
-import { TYPES, inputCls, selectCls } from './shared'
+// Language (i18n, 2026-12-02): every label/message goes through t().
+import { TYPES, TYPE_LABEL, inputCls, selectCls } from './shared'
 import { fmtRs } from '../../../hooks/useBusiness'
+import { useLang } from '../../../lib/i18n'
 
 export default function ChartTab(p) {
   const {
@@ -10,6 +12,15 @@ export default function ChartTab(p) {
     seedDefaults, newName, setNewName, newType, setNewType,
     newParent, setNewParent, newCode, setNewCode, addAccount,
   } = p
+  const { t } = useLang()
+
+  // Account-type code → translated label; falls back to the shared
+  // English label if the key is missing (never show a raw key).
+  function typeLabel(key) {
+    const k = `acc.type_${key}`
+    const v = t(k)
+    return v !== k ? v : (TYPE_LABEL[key] || key)
+  }
 
   function renderAccountRow(a, depth) {
     const net = netByAccount[a.id] || 0
@@ -22,30 +33,30 @@ export default function ChartTab(p) {
             {editingId === a.id ? (
               <span className="flex gap-2">
                 <input value={editingName} onChange={(e) => setEditingName(e.target.value)} className={inputCls} autoFocus />
-                <button onClick={() => saveRename(a)} className="rounded-full bg-lime px-3 py-1 text-xs font-bold text-ink">Save</button>
-                <button onClick={() => setEditingId(null)} className="rounded-full border border-white/20 px-3 py-1 text-xs">Cancel</button>
+                <button onClick={() => saveRename(a)} className="rounded-full bg-lime px-3 py-1 text-xs font-bold text-ink">{t('common.save')}</button>
+                <button onClick={() => setEditingId(null)} className="rounded-full border border-white/20 px-3 py-1 text-xs">{t('common.cancel')}</button>
               </span>
             ) : (
               <>
                 <span className="font-semibold">{a.name}</span>
-                {a.is_system && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/50">system</span>}
-                {!a.is_active && <span className="ml-2 rounded-full bg-warn/20 px-2 py-0.5 text-[11px] text-warn">inactive</span>}
+                {a.is_system && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/50">{t('acc.system_badge')}</span>}
+                {!a.is_active && <span className="ml-2 rounded-full bg-warn/20 px-2 py-0.5 text-[11px] text-warn">{t('common.inactive')}</span>}
               </>
             )}
           </span>
           <span className="tnum shrink-0 text-white/70">{fmtRs(net)}</span>
           <span className="flex shrink-0 gap-1">
-            <button onClick={() => { setEditingId(a.id); setEditingName(a.name) }} disabled={busy} className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold disabled:opacity-50">Rename</button>
+            <button onClick={() => { setEditingId(a.id); setEditingName(a.name) }} disabled={busy} className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold disabled:opacity-50">{t('common.rename')}</button>
             <button onClick={() => toggleActive(a)} disabled={busy} className="rounded-full border border-white/20 px-3 py-1 text-xs font-semibold disabled:opacity-50">
-              {a.is_active ? 'Deactivate' : 'Reactivate'}
+              {a.is_active ? t('common.deactivate') : t('common.reactivate')}
             </button>
           </span>
         </div>
         {a.code === '1030' && (
           <div className="border-b border-white/5 py-2 pl-6 text-sm text-white/60">
-            Customer udhaar (live, Customers ledger se): <span className="tnum font-bold text-warn">{fmtRs(udhaarTotal)}</span>
-            {' — '}<a href="#/pos/customers" className="font-semibold text-lime">View in Customers</a>
-            <span className="text-white/40"> (read-only — yahan se udhaar change nahi hota)</span>
+            {t('acc.udhaar_live')} <span className="tnum font-bold text-warn">{fmtRs(udhaarTotal)}</span>
+            {' — '}<a href="#/pos/customers" className="font-semibold text-lime">{t('acc.view_in_customers')}</a>
+            <span className="text-white/40"> {t('acc.udhaar_readonly')}</span>
           </div>
         )}
         {children.map((c) => renderAccountRow(c, depth + 1))}
@@ -56,9 +67,9 @@ export default function ChartTab(p) {
   if (accounts.length === 0) {
     return (
       <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-        <p className="text-sm text-white/70">Is business ka chart of accounts abhi khaali hai.</p>
+        <p className="text-sm text-white/70">{t('acc.chart_empty')}</p>
         <button onClick={seedDefaults} disabled={busy} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
-          {busy ? 'Loading…' : 'Load default Pakistani chart'}
+          {busy ? t('common.loading') : t('acc.load_default_chart')}
         </button>
       </div>
     )
@@ -67,12 +78,12 @@ export default function ChartTab(p) {
   return (
     <>
       <div className="mt-6 space-y-6">
-        {TYPES.map((t) => {
-          const roots = accounts.filter((a) => a.type === t.key && !a.parent_id)
+        {TYPES.map((ty) => {
+          const roots = accounts.filter((a) => a.type === ty.key && !a.parent_id)
           if (!roots.length) return null
           return (
-            <div key={t.key} className="rounded-2xl bg-midnight-card p-4">
-              <h2 className="font-bold">{t.label}</h2>
+            <div key={ty.key} className="rounded-2xl bg-midnight-card p-4">
+              <h2 className="font-bold">{typeLabel(ty.key)}</h2>
               <div className="mt-2">
                 {roots.map((a) => renderAccountRow(a, 0))}
               </div>
@@ -81,29 +92,29 @@ export default function ChartTab(p) {
         })}
       </div>
       <div className="mt-6 rounded-2xl bg-midnight-card p-4">
-        <h2 className="font-bold">Add account</h2>
-        <p className="mt-1 text-xs text-white/50">Code auto-suggest hota hai — type ki series mein next free code (parent chunein to us ke neeche next free sub-code). Account kabhi delete nahi hota, sirf deactivate hota hai.</p>
+        <h2 className="font-bold">{t('acc.add_account')}</h2>
+        <p className="mt-1 text-xs text-white/50">{t('acc.add_note')}</p>
         <form onSubmit={addAccount} className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="text-xs text-white/60">Name *
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Cash — JazzCash" className={`${inputCls} ml-2 w-56`} />
+          <label className="text-xs text-white/60">{t('acc.name_label')}
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t('acc.name_ph')} className={`${inputCls} ml-2 w-56`} />
           </label>
-          <label className="text-xs text-white/60">Type
+          <label className="text-xs text-white/60">{t('acc.type_label')}
             <select value={newType} onChange={(e) => { setNewType(e.target.value); setNewParent('') }} className={`${selectCls} ml-2`}>
-              {TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              {TYPES.map((ty) => <option key={ty.key} value={ty.key}>{typeLabel(ty.key)}</option>)}
             </select>
           </label>
-          <label className="text-xs text-white/60">Parent (optional)
+          <label className="text-xs text-white/60">{t('acc.parent_label')}
             <select value={newParent} onChange={(e) => setNewParent(e.target.value)} className={`${selectCls} ml-2`}>
-              <option value="">— Top-level head —</option>
+              <option value="">{t('acc.top_level')}</option>
               {accounts.filter((a) => a.type === newType).map((a) => (
                 <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
               ))}
             </select>
           </label>
-          <label className="text-xs text-white/60">Code
+          <label className="text-xs text-white/60">{t('acc.code_label')}
             <input value={newCode} onChange={(e) => setNewCode(e.target.value)} className={`${inputCls} ml-2 w-24`} />
           </label>
-          <button disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">{busy ? 'Adding…' : 'Add account'}</button>
+          <button disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">{busy ? t('acc.adding') : t('acc.add_account_button')}</button>
         </form>
       </div>
     </>

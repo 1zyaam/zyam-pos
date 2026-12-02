@@ -3,32 +3,35 @@
 // on mode: school/academy get Students/Fees/Teachers, other modes get the
 // full POS set (Billing, Tables, KOT, Inventory, Customers, Staff, Deals…).
 // Mobile: the same links as a scrollable bottom nav.
+// Language (i18n, 2026-12-02): all labels go through t(); the nav
+// re-renders on language toggle via useLang().
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { MODES } from '../lib/modes'
+import { useLang } from '../lib/i18n'
 
 const POS_TABS = [
-  { key: 'dashboard', label: 'Dashboard', href: '#/pos', feature: null },
-  { key: 'billing', label: 'Billing', href: '#/pos/billing', feature: 'billing' },
-  { key: 'tables', label: 'Tables', href: '#/pos/tables', feature: 'tables' },
-  { key: 'kot', label: 'KOT', href: '#/pos/kot', feature: 'kot' },
-  { key: 'inventory', label: 'Inventory', href: '#/pos/inventory', feature: 'inventory' },
-  { key: 'customers', label: 'Customers', href: '#/pos/customers', feature: 'customers' },
-  { key: 'staff', label: 'Staff', href: '#/pos/staff', feature: 'staff' },
-  { key: 'deals', label: 'Deals', href: '#/pos/deals', feature: 'deals' },
-  { key: 'reports', label: 'Reports', href: '#/pos/reports', feature: 'reports' },
-  { key: 'accounts', label: 'Accounts', href: '#/pos/accounts', feature: 'accounts' },
-  { key: 'settings', label: 'Settings', href: '#/pos/settings', feature: null },
+  { key: 'dashboard', labelKey: 'nav.dashboard', href: '#/pos', feature: null },
+  { key: 'billing', labelKey: 'nav.billing', href: '#/pos/billing', feature: 'billing' },
+  { key: 'tables', labelKey: 'nav.tables', href: '#/pos/tables', feature: 'tables' },
+  { key: 'kot', labelKey: 'nav.kot', href: '#/pos/kot', feature: 'kot' },
+  { key: 'inventory', labelKey: 'nav.inventory', href: '#/pos/inventory', feature: 'inventory' },
+  { key: 'customers', labelKey: 'nav.customers', href: '#/pos/customers', feature: 'customers' },
+  { key: 'staff', labelKey: 'nav.staff', href: '#/pos/staff', feature: 'staff' },
+  { key: 'deals', labelKey: 'nav.deals', href: '#/pos/deals', feature: 'deals' },
+  { key: 'reports', labelKey: 'nav.reports', href: '#/pos/reports', feature: 'reports' },
+  { key: 'accounts', labelKey: 'nav.accounts', href: '#/pos/accounts', feature: 'accounts' },
+  { key: 'settings', labelKey: 'nav.settings', href: '#/pos/settings', feature: null },
 ]
 
 const SCHOOL_TABS = [
-  { key: 'dashboard', label: 'Dashboard', href: '#/pos', feature: null },
-  { key: 'students', label: 'Students', href: '#/pos/students', feature: null },
-  { key: 'fees', label: 'Fees', href: '#/pos/fees', feature: null },
-  { key: 'teachers', label: 'Teachers', href: '#/pos/teachers', feature: null },
-  { key: 'reports', label: 'Reports', href: '#/pos/reports', feature: 'reports' },
-  { key: 'accounts', label: 'Accounts', href: '#/pos/accounts', feature: 'accounts' },
-  { key: 'settings', label: 'Settings', href: '#/pos/settings', feature: null },
+  { key: 'dashboard', labelKey: 'nav.dashboard', href: '#/pos', feature: null },
+  { key: 'students', labelKey: 'nav.students', href: '#/pos/students', feature: null },
+  { key: 'fees', labelKey: 'nav.fees', href: '#/pos/fees', feature: null },
+  { key: 'teachers', labelKey: 'nav.teachers', href: '#/pos/teachers', feature: null },
+  { key: 'reports', labelKey: 'nav.reports', href: '#/pos/reports', feature: 'reports' },
+  { key: 'accounts', labelKey: 'nav.accounts', href: '#/pos/accounts', feature: 'accounts' },
+  { key: 'settings', labelKey: 'nav.settings', href: '#/pos/settings', feature: null },
 ]
 
 function isActive(hash, href) {
@@ -38,6 +41,7 @@ function isActive(hash, href) {
 
 export default function PosNav({ business, businesses, onSwitchBusiness, pinSession }) {
   const [, setHash] = useState(window.location.hash || '#/pos')
+  const { t } = useLang()
 
   useEffect(() => {
     const onHash = () => setHash(window.location.hash || '#/pos')
@@ -49,12 +53,17 @@ export default function PosNav({ business, businesses, onSwitchBusiness, pinSess
   const isSchool = business?.mode === 'school' || business?.mode === 'academy'
   const features = business?.settings?.features
   const allTabs = isSchool ? SCHOOL_TABS : POS_TABS
-  const tabs = allTabs.filter((t) => {
-    if (!t.feature) return true
+  const tabs = allTabs.filter((tab) => {
+    if (!tab.feature) return true
     if (!features) return true // settings missing = all features on
-    return features[t.feature] !== false
+    return features[tab.feature] !== false
   })
-  const modeLabel = (MODES.find((m) => m.key === business?.mode)?.label) || business?.mode || 'POS'
+  // Business-mode label: translated when the mode has a dict key, else the
+  // English label from lib/modes (data fallback, never a raw key).
+  const modeKey = `mode.${business?.mode || ''}`
+  const modeLabel = t(modeKey) !== modeKey
+    ? t(modeKey)
+    : (MODES.find((m) => m.key === business?.mode)?.label) || business?.mode || 'POS'
 
   async function logout() {
     try { await supabase.auth.signOut() } catch { /* ignore */ }
@@ -82,12 +91,12 @@ export default function PosNav({ business, businesses, onSwitchBusiness, pinSess
             <div className="truncate font-display text-lg font-extrabold leading-tight">{business?.name || 'ZYAM POS'}</div>
             <div className="text-xs text-white/50">
               {modeLabel}
-              {pinSession ? ' · PIN session (read-only billing)' : ''}
+              {pinSession ? ` · ${t('nav.pin_session')}` : ''}
             </div>
           </div>
           {showSwitcher && (
             <label className="flex items-center gap-2 text-xs font-semibold text-white/60">
-              Business
+              {t('nav.business')}
               <select
                 value={business?.id || ''}
                 onChange={(e) => onSwitchBusiness && onSwitchBusiness(e.target.value)}
@@ -100,20 +109,20 @@ export default function PosNav({ business, businesses, onSwitchBusiness, pinSess
             </label>
           )}
           <button onClick={logout} className="ml-auto rounded-full border border-white/20 px-4 py-2 text-sm font-semibold hover:border-lime/60">
-            Logout
+            {t('nav.logout')}
           </button>
         </div>
         <nav className="mx-auto hidden max-w-6xl gap-2 overflow-x-auto px-4 pb-3 md:flex">
-          {tabs.map((t) => (
-            <a key={t.key} href={t.href} className={linkCls(t.href)}>{t.label}</a>
+          {tabs.map((tab) => (
+            <a key={tab.key} href={tab.href} className={linkCls(tab.href)}>{t(tab.labelKey)}</a>
           ))}
         </nav>
       </header>
 
       {/* Mobile bottom nav — same links, scrollable */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex gap-2 overflow-x-auto border-t border-white/10 bg-midnight/95 px-3 py-2 backdrop-blur md:hidden">
-        {tabs.map((t) => (
-          <a key={t.key} href={t.href} className={linkCls(t.href)}>{t.label}</a>
+        {tabs.map((tab) => (
+          <a key={tab.key} href={tab.href} className={linkCls(tab.href)}>{t(tab.labelKey)}</a>
         ))}
       </nav>
       <div className="h-14 md:hidden" aria-hidden />

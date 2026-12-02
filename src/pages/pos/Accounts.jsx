@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import { postJournalEntry, seedChartOfAccounts } from '../../lib/api'
 import PosNav from '../../components/PosNav'
 import { TYPES, todayStr, firstOfMonthStr, nextCode, EMPTY_LINE } from './accounts/shared'
@@ -12,6 +13,8 @@ import { TYPES, todayStr, firstOfMonthStr, nextCode, EMPTY_LINE } from './accoun
 // MULTI-PAGE (2026-12-02): each tab is its own lazy file under
 // ./accounts/ — the page is no longer one 21 KB chunk; a tab's code
 // downloads only when that tab opens.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts render with fmtNum so Urdu mode shows Urdu-Indic digits.
 const ChartTab = lazy(() => import('./accounts/ChartTab.jsx'))
 const JournalTab = lazy(() => import('./accounts/JournalTab.jsx'))
 const TrialTab = lazy(() => import('./accounts/TrialTab.jsx'))
@@ -19,6 +22,7 @@ const PlTab = lazy(() => import('./accounts/PlTab.jsx'))
 
 export default function Accounts() {
   const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
+  const { t } = useLang()
   const [tab, setTab] = useState('chart')
   const [accounts, setAccounts] = useState([])
   const [entries, setEntries] = useState([])
@@ -84,7 +88,7 @@ export default function Accounts() {
       setUdhaarTotal((led || []).reduce(
         (s, r) => s + (r.kind === 'debit' ? Number(r.amount || 0) : -Number(r.amount || 0)), 0))
     } catch (e) {
-      setErr(e.message || 'Accounts load nahi ho sake.')
+      setErr(e.message || t('acc.load_failed'))
     } finally {
       setBusy(false)
     }
@@ -127,10 +131,10 @@ export default function Accounts() {
     setMsg('')
     try {
       const count = await seedChartOfAccounts(business.id)
-      setMsg(`Default Pakistani chart load ho gaya (${count} heads).`)
+      setMsg(t('acc.seed_done', { count }))
       await load()
     } catch (e) {
-      setMsg(`Seed nahi ho saka: ${e.message}`)
+      setMsg(t('acc.seed_failed', { msg: e.message }))
     } finally {
       setBusy(false)
     }
@@ -141,9 +145,9 @@ export default function Accounts() {
     if (!business?.id) return
     const name = newName.trim()
     const code = newCode.trim()
-    if (!name) return setMsg('Account ka naam lazmi hai.')
-    if (!code) return setMsg('Code lazmi hai.')
-    if (accounts.some((a) => a.code === code)) return setMsg(`Code ${code} pehle se maujood hai — koi aur code chunein.`)
+    if (!name) return setMsg(t('acc.name_required'))
+    if (!code) return setMsg(t('acc.code_required'))
+    if (accounts.some((a) => a.code === code)) return setMsg(t('acc.code_exists', { code }))
     setBusy(true)
     setMsg('')
     try {
@@ -154,10 +158,10 @@ export default function Accounts() {
       if (error) throw error
       setNewName('')
       setNewParent('')
-      setMsg(`Account ${code} — ${name} add ho gaya.`)
+      setMsg(t('acc.account_added', { code, name }))
       await load()
     } catch (e2) {
-      setMsg(`Add nahi ho saka: ${e2.message}`)
+      setMsg(t('acc.add_failed', { msg: e2.message }))
     } finally {
       setBusy(false)
     }
@@ -173,7 +177,7 @@ export default function Accounts() {
       setEditingId(null)
       await load()
     } catch (e) {
-      setMsg(`Rename nahi ho saka: ${e.message}`)
+      setMsg(t('acc.rename_failed', { msg: e.message }))
     } finally {
       setBusy(false)
     }
@@ -187,7 +191,7 @@ export default function Accounts() {
       if (error) throw error
       await load()
     } catch (e) {
-      setMsg(`Status change nahi ho saka: ${e.message}`)
+      setMsg(t('acc.status_failed', { msg: e.message }))
     } finally {
       setBusy(false)
     }
@@ -230,13 +234,13 @@ export default function Accounts() {
         p_lines: pLines,
         p_is_opening: jOpening,
       })
-      setJMsg(`Journal entry #${res?.entry_no ?? '?'} save ho gayi (total ${fmtRs(res?.total ?? jTotals.debit)}).`)
+      setJMsg(t('acc.journal_saved', { no: res?.entry_no ?? '?', total: fmtRs(res?.total ?? jTotals.debit) }))
       setJNarration('')
       setJOpening(false)
       setJLines([EMPTY_LINE(), EMPTY_LINE()])
       await load()
     } catch (e2) {
-      setJMsg(`Save nahi ho saki: ${e2.message}`)
+      setJMsg(t('acc.journal_failed', { msg: e2.message }))
     } finally {
       setBusy(false)
     }
@@ -276,41 +280,41 @@ export default function Accounts() {
   }, [accounts, entries, lines, plFrom, plTo])
 
   const tabs = [
-    { key: 'chart', label: 'Chart of Accounts' },
-    { key: 'journal', label: 'Journal Entry' },
-    { key: 'trial', label: 'Trial Balance' },
-    { key: 'pl', label: 'Profit & Loss' },
+    { key: 'chart', label: t('acc.tab_chart') },
+    { key: 'journal', label: t('acc.tab_journal') },
+    { key: 'trial', label: t('acc.tab_trial') },
+    { key: 'pl', label: t('acc.tab_pl') },
   ]
 
   return (
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Accounts</h1>
-        <p className="mt-1 text-white/60">Chart of accounts, journal entries, trial balance aur profit &amp; loss.</p>
+        <h1 className="font-display text-3xl font-extrabold">{t('nav.accounts')}</h1>
+        <p className="mt-1 text-white/60">{t('acc.subtitle')}</p>
         {loading ? (
-          <p className="mt-6 text-white/60">Loading…</p>
+          <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
-          <p className="mt-6 text-sm text-white/70">Accounts dekhne ke liye pehle <a href="#/login" className="font-semibold text-lime">login karein</a>.</p>
+          <p className="mt-6 text-sm text-white/70">{t('acc.login_prompt')} <a href="#/login" className="font-semibold text-lime">{t('acc.login_link')}</a></p>
         ) : pinSession ? (
           <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <p className="text-sm text-white/70">Accounts PIN session mein available nahi — dekhne ke liye email login chahiye.</p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login karein</a>
+            <p className="text-sm text-white/70">{t('acc.pin_blocked')}</p>
+            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
           </div>
         ) : (
           <>
             <div className="mt-6 flex flex-wrap gap-2">
-              {tabs.map((t) => (
-                <button key={t.key} onClick={() => setTab(t.key)}
-                  className={tab === t.key ? 'rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink' : 'rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 hover:border-lime/50'}>
-                  {t.label}
+              {tabs.map((tb) => (
+                <button key={tb.key} onClick={() => setTab(tb.key)}
+                  className={tab === tb.key ? 'rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink' : 'rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 hover:border-lime/50'}>
+                  {tb.label}
                 </button>
               ))}
             </div>
             {err && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
             {msg && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{msg}</p>}
 
-            <Suspense fallback={<p className="mt-6 text-white/60">Loading…</p>}>
+            <Suspense fallback={<p className="mt-6 text-white/60">{t('common.loading')}</p>}>
               {tab === 'chart' && (
                 <ChartTab
                   accounts={accounts} netByAccount={netByAccount} udhaarTotal={udhaarTotal}
@@ -341,7 +345,7 @@ export default function Accounts() {
             </Suspense>
           </>
         )}
-        <p className="mt-6"><a href="#/pos" className="text-lime">← Back to dashboard</a></p>
+        <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>
       </div>
     </div>
   )

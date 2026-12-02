@@ -1,8 +1,13 @@
 import { useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
 import { withTimeout } from '../lib/api'
+import { MONTHLY_PRICE_PKR, TRIAL_DAYS } from '../theme/tokens'
+import { useLang } from '../lib/i18n'
 
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// the price renders with fmtRs so Urdu mode shows Urdu-Indic digits.
 export default function Login() {
+  const { t, fmtRs } = useLang()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
@@ -22,7 +27,7 @@ export default function Login() {
       if (error) return setMsg(error.message)
       window.location.hash = '#/pos'
     } catch (err) {
-      setMsg(err.message || 'Login nahi ho saka — dobara try karein.')
+      setMsg(err.message || t('login.failed'))
     } finally {
       setBusy(false)
     }
@@ -48,28 +53,28 @@ export default function Login() {
             </div>
           </div>
 
-          <h1 className="mt-8 font-display text-3xl font-extrabold">Welcome back</h1>
-          <p className="mt-2 text-sm text-white/60">Log in to your business dashboard.</p>
+          <h1 className="mt-8 font-display text-3xl font-extrabold">{t('login.welcome')}</h1>
+          <p className="mt-2 text-sm text-white/60">{t('login.subtitle')}</p>
 
           <form onSubmit={submit} className="mt-6 space-y-4">
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">Email</span>
+              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">{t('common.email')}</span>
               <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@yourbusiness.com" className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none transition placeholder:text-white/30 focus:border-lime/60 focus:bg-white/[0.07]" />
             </label>
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">Password</span>
-              <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none transition placeholder:text-white/30 focus:border-lime/60 focus:bg-white/[0.07]" />
+              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">{t('login.password')}</span>
+              <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('login.ph_password')} className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none transition placeholder:text-white/30 focus:border-lime/60 focus:bg-white/[0.07]" />
             </label>
-            <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50">{busy ? 'Logging in…' : 'Log in →'}</button>
+            <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50">{busy ? t('login.logging') : t('login.submit')}</button>
           </form>
 
           {msg && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{msg}</p>}
 
           <p className="mt-6 text-center text-sm text-white/50">
-            New here? <a href="#/signup" className="font-semibold text-lime">Start 7-day free trial</a>
+            {t('login.new_here')} <a href="#/signup" className="font-semibold text-lime">{t('login.start_trial', { days: TRIAL_DAYS })}</a>
           </p>
         </div>
-        <p className="mt-4 text-center text-xs text-white/40">Rs 1,500/month after trial · Your data is never deleted</p>
+        <p className="mt-4 text-center text-xs text-white/40">{t('login.price_note', { price: fmtRs(MONTHLY_PRICE_PKR) })}</p>
       </div>
     </div>
   )

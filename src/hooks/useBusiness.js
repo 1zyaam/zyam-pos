@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { pinDashboard, businessHeartbeat } from '../lib/api'
+import { getLang, setLang, subscribeLang, formatRs, formatNumber, formatDate, formatDateTime, t } from '../lib/i18n'
 
 const SELECTED_KEY = 'zyam_pos_business_id'
 
@@ -52,6 +53,19 @@ export function useBusiness() {
   function refetch() {
     setReloadTick((t) => t + 1)
   }
+
+  // Language (i18n, 2026-12-02): this hook subscribes to the language
+  // store, so every POS page using useBusiness re-renders when the
+  // language toggles. The business's saved settings.language wins on
+  // load / business switch; PIN sessions have no saved language, so the
+  // localStorage choice stays.
+  const [lang, setLangState] = useState(getLang())
+  useEffect(() => subscribeLang(setLangState), [])
+  useEffect(() => {
+    const l = business?.settings?.language
+    if (l === 'en' || l === 'ur') setLang(l)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id])
 
   function switchBusiness(id) {
     if (!id) return
@@ -129,7 +143,7 @@ export function useBusiness() {
           setError('')
         }
       } catch (e) {
-        if (!cancelled) setError(e.message || 'Business load nahi ho saka.')
+        if (!cancelled) setError(t('common.load_failed_msg'))
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -144,7 +158,7 @@ export function useBusiness() {
     Promise.race([load(), timeout]).catch((e) => {
       if (cancelled) return
       if (e?.message === 'LOAD_TIMEOUT') {
-        setError('Business load timed out — connection slow hai. Dobara try karein.')
+        setError(t('common.load_timeout_msg'))
         setLoading(false)
       }
     }).finally(() => clearTimeout(timer))
@@ -154,11 +168,16 @@ export function useBusiness() {
   // Live presence heartbeat (60s) once the business is known.
   useHeartbeat(business?.id, pinSession)
 
-  return { business, businesses, switchBusiness, refetch, pinSession, pinKpis, loading, error, authed }
+  return { business, businesses, switchBusiness, refetch, pinSession, pinKpis, loading, error, authed, lang }
 }
 
-export const fmtRs = (n) =>
-  'Rs ' + Number(n ?? 0).toLocaleString('en-PK', { maximumFractionDigits: 2 })
+// Money / number / date formatters — language-aware via the i18n store, so
+// every existing call site renders Urdu digits in Urdu mode and Western
+// digits in English mode, with the SAME values. See src/lib/i18n/.
+export const fmtRs = (n) => formatRs(n)
+export const fmtNum = (n, opts) => formatNumber(n, getLang(), opts)
+export const fmtDate = (v) => formatDate(v, getLang())
+export const fmtDateTime = (v) => formatDateTime(v, getLang())
 
 export const startOfTodayISO = () => {
   const d = new Date()

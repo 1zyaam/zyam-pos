@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 
 // School mode — Teachers (owner only). Simple record list + add form.
 // No salary payment flow in this page.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// money renders with fmtRs, dates with fmtDate.
 const inputCls =
   'w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60'
 
@@ -17,10 +20,6 @@ const emptyForm = {
   cnic: '',
 }
 
-function rs(n) {
-  return `Rs ${Number(n || 0).toLocaleString('en-PK')}`
-}
-
 function subjectsText(t) {
   if (Array.isArray(t.subjects)) return t.subjects.join(', ')
   if (typeof t.subjects === 'string') return t.subjects
@@ -29,6 +28,7 @@ function subjectsText(t) {
 
 export default function Teachers() {
   const { business: biz, businesses, switchBusiness, loading: bizLoading } = useBusiness()
+  const { t, fmtRs, fmtDate } = useLang()
   const [teachers, setTeachers] = useState([])
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(emptyForm)
@@ -62,7 +62,7 @@ export default function Teachers() {
     e.preventDefault()
     if (!biz) return
     if (!form.name.trim()) {
-      setMsg('Teacher ka naam likhna zaroori hai.')
+      setMsg(t('teach.name_required'))
       return
     }
     setSaving(true)
@@ -87,20 +87,21 @@ export default function Teachers() {
     }
     setForm(emptyForm)
     setShowForm(false)
-    setMsg('Teacher add ho gaya.')
+    setMsg(t('teach.added'))
     loadTeachers(biz.id)
   }
 
   if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Teachers</h1>
+        <h1 className="font-display text-3xl font-extrabold">{t('teach.title')}</h1>
         <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/80">
-          Teachers dekhne ya add karne ke liye pehle{' '}
-          <a href="#/login" className="font-semibold text-lime">email/password se login karein</a>.
+          {t('teach.login_a')}
+          <a href="#/login" className="font-semibold text-lime">{t('stu.login_link')}</a>
+          {t('stu.login_b')}
         </p>
         <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          Back to dashboard
+          {t('common.back_to_dashboard')}
         </a>
       </div>
     )
@@ -112,33 +113,33 @@ export default function Teachers() {
       <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-extrabold">Teachers — {biz?.name || ''}</h1>
-          <p className="mt-1 text-white/60">{teachers.length} teachers.</p>
+          <h1 className="font-display text-3xl font-extrabold">{t('teach.title')} — {biz?.name || ''}</h1>
+          <p className="mt-1 text-white/60">{t('teach.count', { count: teachers.length })}</p>
         </div>
         <button
           onClick={() => setShowForm((v) => !v)}
           className="rounded-full bg-lime px-5 py-3 font-bold text-ink"
         >
-          {showForm ? 'Form band karein' : '+ Add teacher'}
+          {showForm ? t('teach.close_form') : t('teach.add_teacher')}
         </button>
       </div>
 
       {showForm && (
         <form onSubmit={addTeacher} className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-          <h2 className="font-display text-xl font-extrabold">New teacher</h2>
+          <h2 className="font-display text-xl font-extrabold">{t('teach.new_teacher')}</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Teacher name *" className={inputCls} />
-            <input value={form.qualification} onChange={(e) => set('qualification', e.target.value)} placeholder="Qualification" className={inputCls} />
-            <input value={form.subjects} onChange={(e) => set('subjects', e.target.value)} placeholder="Subjects (comma se alag karein)" className={inputCls} />
-            <input type="number" min="0" step="1" value={form.salary_monthly} onChange={(e) => set('salary_monthly', e.target.value)} placeholder="Monthly salary (Rs)" className={inputCls} />
+            <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('teach.ph_name')} className={inputCls} />
+            <input value={form.qualification} onChange={(e) => set('qualification', e.target.value)} placeholder={t('teach.ph_qualification')} className={inputCls} />
+            <input value={form.subjects} onChange={(e) => set('subjects', e.target.value)} placeholder={t('teach.ph_subjects')} className={inputCls} />
+            <input type="number" min="0" step="1" value={form.salary_monthly} onChange={(e) => set('salary_monthly', e.target.value)} placeholder={t('teach.ph_salary')} className={inputCls} />
             <label className="text-sm text-white/60">
-              Joining date
+              {t('teach.joining')}
               <input type="date" value={form.joining_date} onChange={(e) => set('joining_date', e.target.value)} className={`${inputCls} mt-1`} />
             </label>
-            <input value={form.cnic} onChange={(e) => set('cnic', e.target.value)} placeholder="CNIC" className={inputCls} />
+            <input value={form.cnic} onChange={(e) => set('cnic', e.target.value)} placeholder={t('teach.ph_cnic')} className={inputCls} />
           </div>
           <button disabled={saving} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
-            {saving ? 'Saving…' : 'Teacher save karein'}
+            {saving ? t('common.saving') : t('teach.save')}
           </button>
         </form>
       )}
@@ -146,20 +147,20 @@ export default function Teachers() {
       {msg && <p className="mt-4 text-sm text-white/80">{msg}</p>}
 
       {loading ? (
-        <p className="mt-6 text-white/60">Loading…</p>
+        <p className="mt-6 text-white/60">{t('common.loading')}</p>
       ) : teachers.length === 0 ? (
-        <p className="mt-6 rounded-2xl bg-midnight-card p-6 text-white/70">Abhi koi teacher record nahi hai.</p>
+        <p className="mt-6 rounded-2xl bg-midnight-card p-6 text-white/70">{t('teach.empty')}</p>
       ) : (
         <div className="mt-6 overflow-x-auto rounded-2xl bg-midnight-card">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead>
               <tr className="border-b border-white/10 text-white/50">
-                <th className="px-4 py-3 font-semibold">Name</th>
-                <th className="px-4 py-3 font-semibold">Qualification</th>
-                <th className="px-4 py-3 font-semibold">Subjects</th>
-                <th className="px-4 py-3 font-semibold">Monthly salary</th>
-                <th className="px-4 py-3 font-semibold">Joining date</th>
-                <th className="px-4 py-3 font-semibold">CNIC</th>
+                <th className="px-4 py-3 font-semibold">{t('common.name')}</th>
+                <th className="px-4 py-3 font-semibold">{t('teach.th_qualification')}</th>
+                <th className="px-4 py-3 font-semibold">{t('teach.th_subjects')}</th>
+                <th className="px-4 py-3 font-semibold">{t('teach.th_salary')}</th>
+                <th className="px-4 py-3 font-semibold">{t('teach.th_joining')}</th>
+                <th className="px-4 py-3 font-semibold">{t('teach.th_cnic')}</th>
               </tr>
             </thead>
             <tbody>
@@ -168,8 +169,8 @@ export default function Teachers() {
                   <td className="px-4 py-3 font-semibold">{t.name}</td>
                   <td className="px-4 py-3 text-white/80">{t.qualification || '—'}</td>
                   <td className="px-4 py-3 text-white/80">{subjectsText(t)}</td>
-                  <td className="tnum px-4 py-3">{rs(t.salary_monthly)}</td>
-                  <td className="px-4 py-3">{t.joining_date || '—'}</td>
+                  <td className="tnum px-4 py-3">{fmtRs(t.salary_monthly)}</td>
+                  <td className="px-4 py-3">{t.joining_date ? fmtDate(t.joining_date) : '—'}</td>
                   <td className="px-4 py-3">{t.cnic || '—'}</td>
                 </tr>
               ))}
@@ -179,7 +180,7 @@ export default function Teachers() {
       )}
 
       <a href="#/pos/dashboard" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        Back to dashboard
+        {t('common.back_to_dashboard')}
       </a>
     </div>
     </div>

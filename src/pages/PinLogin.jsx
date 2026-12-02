@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { businessPinLogin } from '../lib/api'
+import { useLang } from '../lib/i18n'
 
 // Quick PIN login — the client's bookmarkable link: #/pin/<business-slug>.
 // Asks ONLY for the PIN the owner set (4–6 digits; the demo PIN is 4 digits).
 // The PIN is verified server-side (business_pin_login RPC); the hash never
 // leaves the server. 5 wrong tries -> 15 min lock, same as the staff PIN.
 // Submit: auto-submits at 6 digits, or press Enter / the button at 4–6 digits.
+// Language (i18n, 2026-12-02): every label/message goes through t().
 export default function PinLogin() {
+  const { t } = useLang()
   const slug = (window.location.hash.split('/')[2] || '').trim()
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
   const [msg, setMsg] = useState('')
@@ -29,16 +32,16 @@ export default function PinLogin() {
         window.location.hash = '#/pos'
         return
       }
-      if (res?.reason === 'no_business') setMsg('Is naam ka business nahi mila — link check karein.')
-      else if (res?.reason === 'no_pin') setMsg('PIN abhi set nahi hai — pehle email/password se login kar ke Dashboard se apna 6-digit PIN set karein.')
-      else setMsg('Ghalat PIN — dobara try karein.')
+      if (res?.reason === 'no_business') setMsg(t('pin.no_business'))
+      else if (res?.reason === 'no_pin') setMsg(t('pin.no_pin'))
+      else setMsg(t('pin.wrong'))
       setShakeKey((k) => k + 1)
       setDigits(['', '', '', '', '', ''])
       inputs.current[0]?.focus()
     } catch (err) {
       const m = err?.message || ''
-      if (m.includes('pin_locked')) setMsg('5 ghalat koshishen — PIN 15 minute ke liye lock hai. Thoda ruk kar dobara try karein.')
-      else if (m.includes('business_pin_login') || m.includes('does not exist')) setMsg('Server abhi update ho raha hai — thodi der mein dobara try karein.')
+      if (m.includes('pin_locked')) setMsg(t('pin.locked'))
+      else if (m.includes('business_pin_login') || m.includes('does not exist')) setMsg(t('pin.server'))
       else setMsg(m)
       setShakeKey((k) => k + 1)
       setDigits(['', '', '', '', '', ''])
@@ -101,12 +104,12 @@ export default function PinLogin() {
               <p className="font-display text-lg font-extrabold leading-none">ZYAM POS</p>
               <p className="mt-1 text-xs text-white/50">Zyam Tech Agency</p>
             </div>
-            <span className="ml-auto rounded-full border border-lime/40 bg-lime/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-lime">Quick Login</span>
+            <span className="ml-auto rounded-full border border-lime/40 bg-lime/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-lime">{t('pin.quick_login')}</span>
           </div>
 
-          <h1 className="mt-8 font-display text-3xl font-extrabold">Enter your PIN</h1>
+          <h1 className="mt-8 font-display text-3xl font-extrabold">{t('pin.title')}</h1>
           <p className="mt-2 text-sm text-white/60">
-            {slug ? <>Business: <span className="font-semibold text-white/80">{slug}</span></> : 'Apna 4–6 digit PIN likhein.'}
+            {slug ? t('pin.business', { slug }) : t('pin.enter')}
           </p>
 
           <div key={shakeKey} className={shakeKey ? 'animate-shake mt-6 flex justify-center gap-2' : 'mt-6 flex justify-center gap-2'} onPaste={paste}>
@@ -117,7 +120,7 @@ export default function PinLogin() {
                 value={d}
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                aria-label={`PIN digit ${i + 1}`}
+                aria-label={t('pin.digit', { n: i + 1 })}
                 onChange={(e) => change(i, e.target.value)}
                 onKeyDown={(e) => keyDown(i, e)}
                 className="h-14 w-12 rounded-xl border border-white/10 bg-white/5 text-center text-2xl font-bold outline-none transition placeholder:text-white/20 focus:border-lime/60 focus:bg-white/[0.07]"
@@ -132,15 +135,15 @@ export default function PinLogin() {
             disabled={busy || pin.length < 4}
             className="mt-6 w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
           >
-            {busy ? 'Checking…' : 'Continue →'}
+            {busy ? t('pin.checking') : t('pin.continue')}
           </button>
-          <p className="mt-3 text-center text-xs text-white/40">4–6 digits — 6-digit PINs submit automatically.</p>
+          <p className="mt-3 text-center text-xs text-white/40">{t('pin.hint')}</p>
 
           <p className="mt-6 text-center text-sm text-white/50">
-            PIN bhool gaye? <a href="#/login" className="font-semibold text-lime">Email se login karein</a> — Dashboard se naya PIN set kar lein.
+            {t('pin.forgot')} <a href="#/login" className="font-semibold text-lime">{t('pin.forgot_link')}</a> {t('pin.forgot_b')}
           </p>
         </div>
-        <p className="mt-4 text-center text-xs text-white/40">PIN server par securely verify hota hai — aapka session sirf is device par save hota hai</p>
+        <p className="mt-4 text-center text-xs text-white/40">{t('pin.secure_note')}</p>
       </div>
     </div>
   )

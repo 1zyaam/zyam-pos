@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
 import { ensureBusiness, withTimeout } from '../lib/api'
 import { MODES } from '../lib/modes'
+import { TRIAL_DAYS } from '../theme/tokens'
+import { useLang } from '../lib/i18n'
 
 // Signup — creates the Supabase Auth user; the BUSINESSES row is created
 // server-side (migration 009): a trigger on auth.users reads the business
@@ -13,7 +15,10 @@ import { MODES } from '../lib/modes'
 // not create the business, the ensure_business RPC is the fallback.
 // If the account already exists, show a friendly message + Log in link
 // instead of Supabase's raw error.
+// Language (i18n, 2026-12-02): every label/message goes through t().
+// Mode options use the mode.* keys with the lib/modes label as fallback.
 export default function Signup() {
+  const { t } = useLang()
   const [businessName, setBusinessName] = useState('')
   const [mode, setMode] = useState('restaurant_one')
   const [email, setEmail] = useState('')
@@ -22,6 +27,14 @@ export default function Signup() {
   const [alreadyRegistered, setAlreadyRegistered] = useState(false)
   const [quickSlug, setQuickSlug] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Mode label: translated when the mode has a dict key, else the English
+  // label from lib/modes (data fallback, never a raw key).
+  function modeLabel(key) {
+    const k = `mode.${key || ''}`
+    const v = t(k)
+    return v !== k ? v : (MODES.find((m) => m.key === key)?.label || key || '—')
+  }
 
   function slugify(name) {
     const s = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
@@ -48,7 +61,7 @@ export default function Signup() {
       if (error) {
         if (error.message.toLowerCase().includes('already registered')) {
           setAlreadyRegistered(true)
-          return setMsg('Is email par account pehle se bana hua hai — please log in karein.')
+          return setMsg(t('signup.already'))
         }
         return setMsg(error.message)
       }
@@ -70,12 +83,12 @@ export default function Signup() {
           slug = created?.slug || slugify(businessName)
         }
         setQuickSlug(slug)
-        setMsg('Account created — your 7-day free trial has started.')
+        setMsg(t('signup.created', { days: TRIAL_DAYS }))
       } catch (err) {
         // Business will be created by the trigger / setup screen; the
         // account itself is already created, so do not block the user.
         setQuickSlug(slugify(businessName))
-        setMsg('Account created — your 7-day free trial has started. Apna business setup login ke baad complete hoga.')
+        setMsg(t('signup.created_setup', { days: TRIAL_DAYS }))
       }
       return
     }
@@ -83,9 +96,9 @@ export default function Signup() {
     // business row server-side; after confirming the email and logging in,
     // the POS opens. (If anything went wrong, the Dashboard shows a
     // "Complete your setup" form instead of a dead end.)
-    setMsg('Account created — apne email par confirmation link check karein, phir log in karein. Aapka business ready hoga.')
+    setMsg(t('signup.confirm_email'))
     } catch (err) {
-      setMsg(err.message || 'Signup nahi ho saka — dobara try karein.')
+      setMsg(err.message || t('signup.failed'))
     } finally {
       setBusy(false)
     }
@@ -93,33 +106,33 @@ export default function Signup() {
 
   return (
     <div className="mx-auto max-w-md px-4 py-16">
-      <h1 className="font-display text-3xl font-extrabold">Start your free trial</h1>
-      <p className="mt-2 text-white/60">7 days free, no card. Choose your business type — the POS opens with only your features.</p>
+      <h1 className="font-display text-3xl font-extrabold">{t('signup.title')}</h1>
+      <p className="mt-2 text-white/60">{t('signup.subtitle', { days: TRIAL_DAYS })}</p>
       <form onSubmit={submit} className="mt-6 space-y-3">
-        <input required value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="Business name" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
+        <input required value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder={t('signup.ph_business')} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
         <select value={mode} onChange={(e) => setMode(e.target.value)} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none">
           {MODES.map((m) => (
-            <option key={m.key} value={m.key}>{m.label}</option>
+            <option key={m.key} value={m.key}>{modeLabel(m.key)}</option>
           ))}
         </select>
-        <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
-        <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
-        <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? 'Creating account…' : 'Create account — free trial'}</button>
+        <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('common.email')} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
+        <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('login.password')} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
+        <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? t('signup.creating') : t('signup.submit')}</button>
       </form>
       {msg && <p className="mt-4 text-sm text-white/70">{msg}</p>}
       {alreadyRegistered && (
         <p className="mt-4 text-sm">
-          <a href="#/login" className="font-semibold text-lime">Log in karein →</a>
+          <a href="#/login" className="font-semibold text-lime">{t('signup.login_link')}</a>
         </p>
       )}
       {quickSlug && (
         <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">
-          Your quick link: <a href={`#/pin/${quickSlug}`} className="break-all font-semibold text-lime">{window.location.origin}/#/pin/{quickSlug}</a>
-          <br />Pehli dafa email se login kar ke Dashboard se apna 6-digit PIN set karein — phir is link se sirf PIN se login hoga.
+          {t('signup.quick_link')} <a href={`#/pin/${quickSlug}`} className="break-all font-semibold text-lime">{window.location.origin}/#/pin/{quickSlug}</a>
+          <br />{t('signup.quick_note')}
         </p>
       )}
       <p className="mt-4 text-sm text-white/50">
-        Already have an account? <a href="#/login" className="text-lime">Log in</a>
+        {t('signup.have_account')} <a href="#/login" className="text-lime">{t('common.login')}</a>
       </p>
     </div>
   )

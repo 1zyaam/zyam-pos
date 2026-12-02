@@ -3,13 +3,17 @@ import { supabase } from '../../lib/supabase'
 import { businessSetPin, checkAccess, ensureBusiness } from '../../lib/api'
 import { MODES } from '../../lib/modes'
 import { useBusiness, fmtRs, startOfTodayISO } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 
 // Dashboard — REAL KPIs from Supabase. No hardcoded numbers anywhere:
 // today's sale + orders today come from orders, low stock from products,
 // pending orders from open orders. PIN sessions read pin_dashboard RPC data.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts render with fmtNum so Urdu mode shows Urdu-Indic digits.
 export default function Dashboard() {
   const { business, businesses, switchBusiness, pinSession, pinKpis, loading, error, authed } = useBusiness()
+  const { t, fmtNum } = useLang()
   const [kpis, setKpis] = useState(null)
   const [kpiLoading, setKpiLoading] = useState(false)
   const [access, setAccess] = useState(null)
@@ -23,15 +27,20 @@ export default function Dashboard() {
   const [setupMode, setSetupMode] = useState('restaurant_one')
   const [setupMsg, setSetupMsg] = useState('')
 
+  function modeLabel(key) {
+    const k = `mode.${key || ''}`
+    return t(k) !== k ? t(k) : (MODES.find((m) => m.key === key)?.label || key || '—')
+  }
+
   async function completeSetup(e) {
     e.preventDefault()
-    if (!setupName.trim()) return setSetupMsg('Business ka naam likhein.')
+    if (!setupName.trim()) return setSetupMsg(t('dash.setup_name_required'))
     try {
       const res = await ensureBusiness(setupName.trim(), setupMode)
       if (res?.ok) window.location.reload()
-      else setSetupMsg('Setup complete nahi ho saka — dobara koshish karein.')
+      else setSetupMsg(t('dash.setup_failed'))
     } catch (err) {
-      setSetupMsg(err.message || 'Setup complete nahi ho saka.')
+      setSetupMsg(err.message || t('dash.setup_failed'))
     }
   }
 
@@ -78,12 +87,12 @@ export default function Dashboard() {
 
   async function savePin(e) {
     e.preventDefault()
-    if (!/^[0-9]{6}$/.test(pin1)) return setPinMsg('PIN sirf 6 digits ka hona chahiye.')
-    if (pin1 !== pin2) return setPinMsg('Dono PIN match nahi kar rahe.')
+    if (!/^[0-9]{6}$/.test(pin1)) return setPinMsg(t('dash.pin_only_digits'))
+    if (pin1 !== pin2) return setPinMsg(t('dash.pin_mismatch'))
     try {
       const res = await businessSetPin(pin1)
       if (res?.ok) {
-        setPinMsg('PIN save ho gaya — ab apne special link se sirf PIN se login hoga.')
+        setPinMsg(t('dash.pin_saved'))
         setPin1('')
         setPin2('')
       }
@@ -98,7 +107,7 @@ export default function Dashboard() {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      setPinMsg('Copy nahi hua — link ko khud select kar ke copy kar lein.')
+      setPinMsg(t('dash.pin_copy_failed'))
     }
   }
 
@@ -111,24 +120,24 @@ export default function Dashboard() {
 
   const accessBlocked = access && access.allowed === false
   const accessMsg =
-    access?.reason === 'frozen' ? 'Aapka account frozen hai — data safe hai, dobara payment par wahin se continue hoga. Access ke liye Zyam Tech Agency se rabta karein.'
-    : access?.reason === 'suspended' ? 'Aapka account suspended hai — access ke liye Zyam Tech Agency se rabta karein.'
-    : access?.reason === 'trial_expired' ? 'Aapka 7-day free trial khatam ho gaya — continue karne ke liye subscription lein.'
-    : access?.reason === 'business_not_found' ? 'Business nahi mila.'
+    access?.reason === 'frozen' ? t('dash.access_frozen')
+    : access?.reason === 'suspended' ? t('dash.access_suspended')
+    : access?.reason === 'trial_expired' ? t('dash.access_trial_expired')
+    : access?.reason === 'business_not_found' ? t('dash.access_not_found')
     : ''
 
   const cards = pinSession
     ? [
-        ['Today’s sale', pinSale != null ? fmtRs(pinSale) : '—'],
-        ['Orders today', pinOrders != null ? String(pinOrders) : '—'],
-        ['Low stock', pinLow ? (pinLow.length ? pinLow.join(', ') : 'Koi nahi') : '—'],
-        ['Pending orders', pinPending != null ? String(pinPending) : '—'],
+        [t('dash.today_sale'), pinSale != null ? fmtRs(pinSale) : '—'],
+        [t('dash.orders_today'), pinOrders != null ? fmtNum(pinOrders) : '—'],
+        [t('dash.low_stock'), pinLow ? (pinLow.length ? pinLow.join(', ') : t('dash.none')) : '—'],
+        [t('dash.pending_orders'), pinPending != null ? fmtNum(pinPending) : '—'],
       ]
     : [
-        ['Today’s sale', kpis ? fmtRs(kpis.sale) : '—'],
-        ['Orders today', kpis ? String(kpis.orders) : '—'],
-        ['Low stock', kpis ? (kpis.low.length ? kpis.low.join(', ') : 'Koi nahi') : '—'],
-        ['Pending orders', kpis ? String(kpis.pending) : '—'],
+        [t('dash.today_sale'), kpis ? fmtRs(kpis.sale) : '—'],
+        [t('dash.orders_today'), kpis ? fmtNum(kpis.orders) : '—'],
+        [t('dash.low_stock'), kpis ? (kpis.low.length ? kpis.low.join(', ') : t('dash.none')) : '—'],
+        [t('dash.pending_orders'), kpis ? fmtNum(kpis.pending) : '—'],
       ]
 
   return (
@@ -136,45 +145,45 @@ export default function Dashboard() {
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         {loading ? (
-          <p className="text-white/60">Loading…</p>
+          <p className="text-white/60">{t('common.loading')}</p>
         ) : error && !business ? (
           // A failed business load used to fall through to the generic
           // "Login karein" card with no error shown. Show the error + Retry.
           <div className="rounded-2xl bg-midnight-card p-6">
-            <h1 className="font-display text-2xl font-extrabold">Load nahi ho saka</h1>
+            <h1 className="font-display text-2xl font-extrabold">{t('dash.load_failed')}</h1>
             <p className="mt-2 text-sm text-white/70">{error}</p>
-            <button onClick={() => window.location.reload()} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink">Dobara try karein</button>
-            <a href="#/login" className="ml-3 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">Email se login</a>
+            <button onClick={() => window.location.reload()} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('dash.retry')}</button>
+            <a href="#/login" className="ml-3 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">{t('common.login_email')}</a>
           </div>
         ) : !business && authed && !pinSession ? (
           <div className="rounded-2xl bg-midnight-card p-6">
-            <h1 className="font-display text-2xl font-extrabold">Complete your setup</h1>
-            <p className="mt-2 text-sm text-white/60">Aapka account ban gaya hai, lekin business abhi set nahi hua. Neeche apne business ka naam aur type likhein — aapka 7-day free trial shuru ho jayega.</p>
+            <h1 className="font-display text-2xl font-extrabold">{t('dash.setup_title')}</h1>
+            <p className="mt-2 text-sm text-white/60">{t('dash.setup_body')}</p>
             <form onSubmit={completeSetup} className="mt-4 space-y-3">
-              <input required value={setupName} onChange={(e) => setSetupName(e.target.value)} placeholder="Business name" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
+              <input required value={setupName} onChange={(e) => setSetupName(e.target.value)} placeholder={t('set.business_name')} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
               <select value={setupMode} onChange={(e) => setSetupMode(e.target.value)} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none">
                 {MODES.map((m) => (
-                  <option key={m.key} value={m.key}>{m.label}</option>
+                  <option key={m.key} value={m.key}>{modeLabel(m.key)}</option>
                 ))}
               </select>
-              <button className="w-full rounded-full bg-lime py-3 font-bold text-ink">Setup complete karein — free trial shuru karein</button>
+              <button className="w-full rounded-full bg-lime py-3 font-bold text-ink">{t('dash.setup_button')}</button>
             </form>
             {setupMsg && <p className="mt-3 text-sm text-white/80">{setupMsg}</p>}
           </div>
         ) : !business ? (
           <div className="rounded-2xl bg-midnight-card p-6">
-            <h1 className="font-display text-2xl font-extrabold">Login karein</h1>
-            <p className="mt-2 text-sm text-white/60">Dashboard dekhne ke liye pehle login karein.</p>
+            <h1 className="font-display text-2xl font-extrabold">{t('dash.login_title')}</h1>
+            <p className="mt-2 text-sm text-white/60">{t('dash.login_body')}</p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <a href="#/login" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login</a>
-              <a href="#/" className="rounded-full border border-white/20 px-5 py-3 font-semibold">Back to website</a>
+              <a href="#/login" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
+              <a href="#/" className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('common.back_to_website')}</a>
             </div>
           </div>
         ) : (
           <>
-            <h1 className="font-display text-3xl font-extrabold">Dashboard — {business.name}</h1>
+            <h1 className="font-display text-3xl font-extrabold">{t('nav.dashboard')} — {business.name}</h1>
             <p className="mt-1 text-white/60">
-              {pinSession ? 'PIN session — KPIs PIN dashboard se aa rahe hain. Billing ke liye email login chahiye.' : 'Aaj ki live sale, orders aur stock — sab Supabase se.'}
+              {pinSession ? t('dash.subtitle_pin') : t('dash.subtitle_live')}
             </p>
             {error && <p className="mt-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{error}</p>}
             {accessBlocked && (
@@ -184,7 +193,7 @@ export default function Dashboard() {
             )}
             {pinSession && !pinKpis && (
               <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/70">
-                PIN KPIs abhi load nahi ho sake (server update pending) — poora dashboard dekhne ke liye <a href="#/login" className="font-semibold text-lime">email se login karein</a>.
+                {t('dash.pin_kpi_note_a')}<a href="#/login" className="font-semibold text-lime">{t('common.login_email')}</a>{t('dash.pin_kpi_note_b')}
               </p>
             )}
             <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -196,35 +205,35 @@ export default function Dashboard() {
               ))}
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              <a href="#/pos/billing" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">Open billing →</a>
-              <a href="#/pos/reports" className="rounded-full border border-white/20 px-5 py-3 font-semibold">Reports</a>
-              <a href="#/" className="rounded-full border border-white/20 px-5 py-3 font-semibold">Back to website</a>
+              <a href="#/pos/billing" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('dash.open_billing')}</a>
+              <a href="#/pos/reports" className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('dash.reports')}</a>
+              <a href="#/" className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('common.back_to_website')}</a>
             </div>
 
             {/* Quick PIN login — owner sets a 6-digit PIN once; the special link
                 #/pin/<slug> then opens the dashboard with just the PIN. */}
             <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-              <h2 className="font-display text-xl font-extrabold">Quick PIN login</h2>
+              <h2 className="font-display text-xl font-extrabold">{t('dash.pin_title')}</h2>
               <p className="mt-1 text-sm text-white/60">
-                Apna 6-digit PIN set karein — phir apne special link se har dafa sirf PIN likhna hoga, email/password nahi.
+                {t('dash.pin_body')}
               </p>
               {pinSession ? (
                 <p className="mt-4 text-sm text-white/70">
-                  Aap abhi PIN session mein hain — PIN badalne ke liye <a href="#/login" className="font-semibold text-lime">email/password se login karein</a>.
+                  {t('dash.pin_in_session')}
                 </p>
               ) : (
                 <>
                   <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
                     <span className="break-all text-sm text-white/80">{quickLink}</span>
                     <button onClick={copyLink} className="ml-auto shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink">
-                      {copied ? 'Copied ✓' : 'Copy link'}
+                      {copied ? t('common.copied') : t('dash.copy_link')}
                     </button>
                   </div>
-                  <p className="mt-2 text-xs text-white/40">Is link ko desktop par bookmark kar lein — yahi aapke POS ka shortcut hai.</p>
+                  <p className="mt-2 text-xs text-white/40">{t('dash.pin_bookmark')}</p>
                   <form onSubmit={savePin} className="mt-4 flex flex-wrap gap-2">
-                    <input value={pin1} onChange={(e) => setPin1(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="New 6-digit PIN" className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
-                    <input value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="PIN dobara likhein" className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
-                    <button className="rounded-full bg-lime px-5 py-3 font-bold text-ink">PIN save karein</button>
+                    <input value={pin1} onChange={(e) => setPin1(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder={t('dash.pin_new')} className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
+                    <input value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder={t('dash.pin_again')} className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
+                    <button className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('dash.pin_save')}</button>
                   </form>
                   {pinMsg && <p className="mt-3 text-sm text-white/80">{pinMsg}</p>}
                 </>

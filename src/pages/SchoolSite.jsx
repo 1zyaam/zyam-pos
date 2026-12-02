@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { getPublicSchoolSite } from '../lib/api'
+import { useLang } from '../lib/i18n'
 
 // PUBLIC school website — route #/s/<slug>. No login.
 // Only the get_public_school_site RPC is used here: it returns the school
 // name, announcements, class names and counts only. No student / parent
 // personal data is ever fetched or shown on this page.
+// Language (i18n, 2026-12-02): every label/message goes through t();
+// counts render with fmtNum, dates with fmtDate.
 function slugFromHash() {
   const hash = window.location.hash || ''
   const m = hash.match(/^#\/s\/([^/?#]+)/)
@@ -12,6 +15,7 @@ function slugFromHash() {
 }
 
 export default function SchoolSite() {
+  const { t, fmtNum, fmtDate } = useLang()
   const [slug, setSlug] = useState(slugFromHash())
   const [site, setSite] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -50,7 +54,7 @@ export default function SchoolSite() {
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-white/60">Loading…</p>
+        <p className="text-white/60">{t('common.loading')}</p>
       </div>
     )
   }
@@ -58,12 +62,12 @@ export default function SchoolSite() {
   if (notFound) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">School not found</h1>
+        <h1 className="font-display text-3xl font-extrabold">{t('site.not_found')}</h1>
         <p className="mt-2 text-white/60">
-          Is naam se koi school website nahi mili. Link check karein ya school office se rabta karein.
+          {t('site.not_found_body')}
         </p>
         <a href="#/" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          Back to home
+          {t('site.back_home')}
         </a>
       </div>
     )
@@ -72,10 +76,10 @@ export default function SchoolSite() {
   if (error) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Something went wrong</h1>
+        <h1 className="font-display text-3xl font-extrabold">{t('site.error_title')}</h1>
         <p className="mt-2 text-white/60">{error}</p>
         <a href="#/" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          Back to home
+          {t('site.back_home')}
         </a>
       </div>
     )
@@ -88,26 +92,26 @@ export default function SchoolSite() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="font-display text-3xl font-extrabold sm:text-4xl">{site?.name || 'School'}</h1>
-      <p className="mt-1 text-white/60">Welcome to our school website.</p>
+      <p className="mt-1 text-white/60">{t('site.welcome')}</p>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         {[
-          ['Students', counts.students ?? 0],
-          ['Teachers', counts.teachers ?? 0],
-          ['Rooms', counts.rooms ?? 0],
+          [t('site.students'), counts.students ?? 0],
+          [t('site.teachers'), counts.teachers ?? 0],
+          [t('site.rooms'), counts.rooms ?? 0],
         ].map(([label, value]) => (
           <div key={label} className="rounded-2xl bg-midnight-card p-4">
             <div className="text-sm text-white/60">{label}</div>
-            <div className="tnum mt-1 text-2xl font-bold text-lime">{value}</div>
+            <div className="tnum mt-1 text-2xl font-bold text-lime">{fmtNum(value)}</div>
           </div>
         ))}
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <div>
-          <h2 className="font-display text-xl font-extrabold">Announcements</h2>
+          <h2 className="font-display text-xl font-extrabold">{t('site.announcements')}</h2>
           {announcements.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">Abhi koi announcement nahi hai.</p>
+            <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('site.empty_ann')}</p>
           ) : (
             <div className="mt-4 space-y-3">
               {announcements.map((a, i) => (
@@ -115,7 +119,7 @@ export default function SchoolSite() {
                   <div className="font-semibold">{a.title}</div>
                   {a.body && <p className="mt-1 text-sm text-white/70">{a.body}</p>}
                   {a.created_at && (
-                    <p className="mt-2 text-xs text-white/40">{new Date(a.created_at).toLocaleDateString()}</p>
+                    <p className="mt-2 text-xs text-white/40">{fmtDate(a.created_at)}</p>
                   )}
                 </div>
               ))}
@@ -124,33 +128,33 @@ export default function SchoolSite() {
         </div>
 
         <div>
-          <h2 className="font-display text-xl font-extrabold">Classes</h2>
+          <h2 className="font-display text-xl font-extrabold">{t('site.classes')}</h2>
           {classes.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">Abhi koi class list nahi hai.</p>
+            <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('site.empty_classes')}</p>
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
               {classes.map((c) => (
                 <span key={String(c)} className="rounded-full border border-white/20 bg-midnight-card px-4 py-2 text-sm font-semibold">
-                  Class {c}
+                  {t('site.class_chip', { c })}
                 </span>
               ))}
             </div>
           )}
 
           <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-            <h2 className="font-display text-xl font-extrabold">Admission open</h2>
+            <h2 className="font-display text-xl font-extrabold">{t('site.admission_open')}</h2>
             <p className="mt-1 text-sm text-white/60">
-              Apne bachay ki admission ke liye online form bharein — school office aap se rabta karega.
+              {t('site.admission_body')}
             </p>
             <a href={`#/apply/${slug}`} className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">
-              Apply for admission →
+              {t('site.apply')}
             </a>
           </div>
         </div>
       </div>
 
       <a href="#/" className="mt-8 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        Back to home
+        {t('site.back_home')}
       </a>
     </div>
   )

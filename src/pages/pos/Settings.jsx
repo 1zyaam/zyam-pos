@@ -1,31 +1,29 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
+import { useLang } from '../../lib/i18n'
 import { FEATURE_FLAGS } from '../../lib/modes'
 import PosNav from '../../components/PosNav'
 
 // Settings — business profile, branding (receipt footer, invoice prefix,
 // currency, GST tax rate), feature toggles (settings.features — PosNav reads
-// the same settings in real time), printer option.
+// the same settings in real time), printer option, LANGUAGE.
 // GST rate lives in branding.tax_rate — this is the rate place_order reads.
 // Theme note: dark theme is the current design; light mode comes later —
 // no fake light theme here.
-const FLAG_LABELS = {
-  billing: 'Billing', kot: 'KOT', tables: 'Tables', inventory: 'Inventory',
-  customers: 'Customers', udhaar: 'Udhaar ledger', loyalty: 'Loyalty',
-  deals: 'Deals', staff: 'Staff', reports: 'Reports', accounts: 'Chart of Accounts',
-  appointments: 'Appointments', leads: 'Leads', whatsapp_orders: 'WhatsApp orders',
-  multi_branch: 'Multi-branch', printer: 'Printer', website: 'Free website',
-  ai_assistant: 'AI assistant',
-}
-
+// Language (i18n, 2026-12-02): the toggle switches the WHOLE POS between
+// English (100% English, Western digits) and Urdu (100% Urdu script,
+// Urdu-Indic digits). It saves immediately into settings.language
+// (per business) and applies at once via the language store.
 export default function Settings() {
   const { business, businesses, switchBusiness, pinSession, loading, refetch } = useBusiness()
+  const { t, lang, setLang: applyLang } = useLang()
   const [profile, setProfile] = useState({ name: '', phone: '', whatsapp: '', email: '', address: '', ntn_strn: '' })
   const [branding, setBranding] = useState({ receipt_footer: '', invoice_prefix: '', currency: 'Rs', tax_rate: 5 })
   const [taxOff, setTaxOff] = useState(false)
   const [features, setFeatures] = useState({})
   const [printer, setPrinter] = useState({ enabled: false, size: '80' })
+  const [language, setLanguage] = useState('en')
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -63,13 +61,37 @@ export default function Settings() {
     // gated on this setting, and a business that never touched it should
     // still be able to print.
     setPrinter({ enabled: pr.enabled !== false, size: pr.size === '58' ? '58' : '80' })
+    setLanguage(business.settings?.language === 'ur' ? 'ur' : 'en')
     setReady(true)
   }, [business?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Language toggle: applies at once (store + localStorage) AND saves
+  // immediately into settings.language, so the choice survives reloads
+  // and follows this business on any device. No need to press Save.
+  async function saveLanguage(next) {
+    if (!business?.id || pinSession || next === language) return
+    const prev = language
+    setLanguage(next)
+    applyLang(next)
+    setMsg('')
+    try {
+      const { error } = await supabase.from('businesses').update({
+        settings: { ...(business.settings || {}), language: next },
+      }).eq('id', business.id)
+      if (error) throw error
+      if (refetch) refetch()
+      setMsg(t('set.language_saved'))
+    } catch (e2) {
+      setLanguage(prev)
+      applyLang(prev)
+      setMsg(t('set.language_failed', { msg: e2.message }))
+    }
+  }
 
   async function save(e) {
     e.preventDefault()
     if (!business?.id || pinSession) return
-    if (!profile.name.trim()) return setMsg('Business ka naam lazmi hai.')
+    if (!profile.name.trim()) return setMsg(t('set.name_required'))
     // Save percent as a fraction: 5 (%) -> 0.05 in branding.tax_rate.
     const tax = taxOff ? 0 : Math.min(40, Math.max(0, Number(branding.tax_rate) || 0)) / 100
     setBusy(true)
@@ -86,6 +108,7 @@ export default function Settings() {
         ...(business.settings || {}),
         features,
         printer,
+        language,
       }
       const { error } = await supabase.from('businesses').update({
         name: profile.name.trim(),
@@ -101,9 +124,9 @@ export default function Settings() {
       // Reload the business so the new toggles apply in PosNav at once —
       // before this, the nav kept the old settings until a page reload.
       if (refetch) refetch()
-      setMsg('Settings save ho gayi — feature toggles foran PosNav mein apply hote hain.')
+      setMsg(t('set.saved'))
     } catch (e2) {
-      setMsg(`Save nahi ho saki: ${e2.message}`)
+      setMsg(t('set.save_failed', { msg: e2.message }))
     } finally {
       setBusy(false)
     }
@@ -116,38 +139,62 @@ export default function Settings() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">Settings</h1>
-        <p className="mt-1 text-white/60">Business profile, branding, GST, features aur printer.</p>
+        <h1 className="font-display text-3xl font-extrabold">{t('set.title')}</h1>
+        <p className="mt-1 text-white/60">{t('set.subtitle')}</p>
         {loading || !ready ? (
-          <p className="mt-6 text-white/60">Loading…</p>
+          <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
-          <p className="mt-6 text-sm text-white/70">Settings ke liye pehle <a href="#/login" className="font-semibold text-lime">login karein</a>.</p>
+          <p className="mt-6 text-sm text-white/70">{t('set.login_first')} <a href="#/login" className="font-semibold text-lime">{t('common.login_email')}</a></p>
         ) : pinSession ? (
           <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <p className="text-sm text-white/70">Settings PIN session mein read-only hain — change karne ke liye email login chahiye.</p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">Email se login karein</a>
+            <p className="text-sm text-white/70">{t('set.pin_readonly')}</p>
+            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
           </div>
         ) : (
           <form onSubmit={save} className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="space-y-4">
               <div className="rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">Business profile</h2>
+                <h2 className="font-bold">{t('set.language')}</h2>
+                <p className="mt-1 text-xs text-white/50">{t('set.language_note')}</p>
+                <div className="mt-3 flex gap-2" role="group" aria-label={t('set.language')}>
+                  <button
+                    type="button"
+                    onClick={() => saveLanguage('en')}
+                    aria-pressed={language === 'en'}
+                    className={language === 'en' ? 'rounded-full bg-lime px-5 py-2.5 text-sm font-bold text-ink' : 'rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold text-white/80 hover:border-lime/50'}
+                  >
+                    {t('set.language_en')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveLanguage('ur')}
+                    aria-pressed={language === 'ur'}
+                    className={language === 'ur' ? 'rounded-full bg-lime px-5 py-2.5 text-sm font-bold text-ink' : 'rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold text-white/80 hover:border-lime/50'}
+                  >
+                    {t('set.language_ur')}
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-white/40">{t('set.language_current')}</p>
+              </div>
+
+              <div className="rounded-2xl bg-midnight-card p-4">
+                <h2 className="font-bold">{t('set.profile')}</h2>
                 <div className="mt-3 space-y-3">
-                  <label className={labelCls}>Business name *
+                  <label className={labelCls}>{t('set.business_name')} *
                     <input value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} className={`${inputCls} mt-1`} />
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className={labelCls}>Phone
+                    <label className={labelCls}>{t('common.phone')}
                       <input value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} className={`${inputCls} mt-1`} />
                     </label>
-                    <label className={labelCls}>WhatsApp
+                    <label className={labelCls}>{t('common.whatsapp')}
                       <input value={profile.whatsapp} onChange={(e) => setProfile({ ...profile, whatsapp: e.target.value })} className={`${inputCls} mt-1`} />
                     </label>
                   </div>
-                  <label className={labelCls}>Email
+                  <label className={labelCls}>{t('common.email')}
                     <input type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} className={`${inputCls} mt-1`} />
                   </label>
-                  <label className={labelCls}>Address
+                  <label className={labelCls}>{t('common.address')}
                     <input value={profile.address} onChange={(e) => setProfile({ ...profile, address: e.target.value })} className={`${inputCls} mt-1`} />
                   </label>
                   <label className={labelCls}>NTN / STRN
@@ -157,16 +204,16 @@ export default function Settings() {
               </div>
 
               <div className="rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">Branding</h2>
+                <h2 className="font-bold">{t('set.branding')}</h2>
                 <div className="mt-3 space-y-3">
-                  <label className={labelCls}>Receipt footer text
-                    <input value={branding.receipt_footer} onChange={(e) => setBranding({ ...branding, receipt_footer: e.target.value })} placeholder="e.g. Shukriya — phir tashreef layein!" className={`${inputCls} mt-1`} />
+                  <label className={labelCls}>{t('set.receipt_footer')}
+                    <input value={branding.receipt_footer} onChange={(e) => setBranding({ ...branding, receipt_footer: e.target.value })} placeholder={t('set.footer_example')} className={`${inputCls} mt-1`} />
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className={labelCls}>Invoice prefix
+                    <label className={labelCls}>{t('set.invoice_prefix')}
                       <input value={branding.invoice_prefix} onChange={(e) => setBranding({ ...branding, invoice_prefix: e.target.value })} placeholder="e.g. INV-" className={`${inputCls} mt-1`} />
                     </label>
-                    <label className={labelCls}>Currency display
+                    <label className={labelCls}>{t('set.currency')}
                       <input value={branding.currency} onChange={(e) => setBranding({ ...branding, currency: e.target.value })} className={`${inputCls} mt-1`} />
                     </label>
                   </div>
@@ -174,15 +221,15 @@ export default function Settings() {
               </div>
 
               <div className="rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">GST / Tax rate</h2>
-                <p className="mt-1 text-xs text-white/50">Yehi rate place_order har bill par lagata hai (branding.tax_rate, fraction mein save hota hai). Field mein percent likhein — 5 ka matlab 5% hai.</p>
+                <h2 className="font-bold">{t('set.gst')}</h2>
+                <p className="mt-1 text-xs text-white/50">{t('set.gst_note')}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={taxOff} onChange={(e) => setTaxOff(e.target.checked)} className="h-4 w-4 accent-lime" />
-                    Tax off (rate 0)
+                    {t('set.tax_off')}
                   </label>
                   {!taxOff && (
-                    <label className="flex items-center gap-2 text-sm">Rate (%)
+                    <label className="flex items-center gap-2 text-sm">{t('set.rate')}
                       <input type="number" min="0" max="40" step="0.5" value={branding.tax_rate} onChange={(e) => setBranding({ ...branding, tax_rate: e.target.value })} className="w-24 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:border-lime/60" />
                     </label>
                   )}
@@ -190,14 +237,14 @@ export default function Settings() {
               </div>
 
               <div className="rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">Printer (thermal receipt)</h2>
-                <p className="mt-1 text-xs text-white/50">Thermal printing browser print dialog se hoti hai — printer on karne se receipt print option milega.</p>
+                <h2 className="font-bold">{t('set.printer')}</h2>
+                <p className="mt-1 text-xs text-white/50">{t('set.printer_note')}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={printer.enabled} onChange={(e) => setPrinter({ ...printer, enabled: e.target.checked })} className="h-4 w-4 accent-lime" />
-                    Printer on
+                    {t('set.printer_on')}
                   </label>
-                  <label className="flex items-center gap-2 text-sm">Size
+                  <label className="flex items-center gap-2 text-sm">{t('set.size')}
                     <select value={printer.size} onChange={(e) => setPrinter({ ...printer, size: e.target.value })} className="rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
                       <option value="80">80mm</option>
                       <option value="58">58mm</option>
@@ -207,31 +254,31 @@ export default function Settings() {
               </div>
 
               <div className="rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">Theme</h2>
-                <p className="mt-2 text-sm text-white/70">Dark theme hi current design hai. Light mode baad ka step hai — abhi sirf dark theme available hai, is liye yahan koi fake light-mode switch nahi diya gaya.</p>
+                <h2 className="font-bold">{t('set.theme')}</h2>
+                <p className="mt-2 text-sm text-white/70">{t('set.theme_note')}</p>
               </div>
             </div>
 
             <div className="space-y-4">
               <div className="rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">Features on/off</h2>
-                <p className="mt-1 text-xs text-white/50">Switch off karte hi wo tab/option is business ke liye band ho jata hai (PosNav yehi settings parhta hai).</p>
+                <h2 className="font-bold">{t('set.features')}</h2>
+                <p className="mt-1 text-xs text-white/50">{t('set.features_note')}</p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   {FEATURE_FLAGS.map((f) => (
                     <label key={f} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm">
-                      <span>{FLAG_LABELS[f] || f}</span>
+                      <span>{t(`feature.${f}`) !== `feature.${f}` ? t(`feature.${f}`) : f}</span>
                       <input type="checkbox" checked={features[f] !== false} onChange={(e) => setFeatures({ ...features, [f]: e.target.checked })} className="h-4 w-4 accent-lime" />
                     </label>
                   ))}
                 </div>
               </div>
               {err && <p className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
-              <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? 'Saving…' : 'Save settings'}</button>
+              <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? t('common.saving') : t('set.save')}</button>
               {msg && <p className="text-sm text-white/70">{msg}</p>}
             </div>
           </form>
         )}
-        <p className="mt-6"><a href="#/pos" className="text-lime">← Back to dashboard</a></p>
+        <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>
       </div>
     </div>
   )
