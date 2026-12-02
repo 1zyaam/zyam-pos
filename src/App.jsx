@@ -44,7 +44,7 @@ const Admin = lazy(() => import('./pages/Admin.jsx'))
 
 function route() {
   const hash = window.location.hash || '#/'
-  if (hash.startsWith('#admin')) return 'admin'
+  if (hash === '#admin' || hash.startsWith('#/admin')) return 'admin'
   if (hash.startsWith('#/signup')) return 'signup'
   if (hash.startsWith('#/login')) return 'login'
   if (hash.startsWith('#/pin/')) return 'pin'
