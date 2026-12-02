@@ -3,6 +3,7 @@ import { supabase, isBackendConfigured } from '../lib/supabase'
 import { withTimeout } from '../lib/api'
 import { MONTHLY_PRICE_PKR, TRIAL_DAYS } from '../theme/tokens'
 import { useLang } from '../lib/i18n'
+import { HeroArt } from '../components/vectors'
 
 // Language (i18n, 2026-12-02): every label/message goes through t();
 // the price renders with fmtRs so Urdu mode shows Urdu-Indic digits.
@@ -43,8 +44,8 @@ export default function Login() {
       </div>
 
       <div className="animate-fade-up relative w-full max-w-md">
-        {/* Frosted glass card */}
-        <div className="rounded-3xl border border-white/10 bg-white/[0.06] p-8 shadow-2xl shadow-black/50 backdrop-blur-xl">
+        {/* Frosted glass card — fields stagger in (Pulso entrance) */}
+        <div className="anim-stagger rounded-3xl border border-white/10 bg-white/[0.06] p-8 shadow-2xl shadow-black/50 backdrop-blur-xl">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime font-display text-xl font-extrabold text-ink shadow-lg shadow-lime/25">Z</div>
             <div>
@@ -53,10 +54,14 @@ export default function Login() {
             </div>
           </div>
 
-          <h1 className="mt-8 font-display text-3xl font-extrabold">{t('login.welcome')}</h1>
+          <div aria-hidden className="mt-6 flex justify-center">
+            <HeroArt className="h-24 w-auto text-white/70" />
+          </div>
+
+          <h1 className="mt-6 font-display text-3xl font-extrabold">{t('login.welcome')}</h1>
           <p className="mt-2 text-sm text-white/60">{t('login.subtitle')}</p>
 
-          <form onSubmit={submit} className="mt-6 space-y-4">
+          <form onSubmit={submit} className="anim-stagger mt-6 space-y-4">
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">{t('common.email')}</span>
               <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@yourbusiness.com" className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none transition placeholder:text-white/30 focus:border-lime/60 focus:bg-white/[0.07]" />

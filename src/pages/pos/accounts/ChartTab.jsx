@@ -4,6 +4,7 @@
 import { TYPES, TYPE_LABEL, inputCls, selectCls } from './shared'
 import { fmtRs } from '../../../hooks/useBusiness'
 import { useLang } from '../../../lib/i18n'
+import EmptyState from '../../../components/EmptyState'
 
 export default function ChartTab(p) {
   const {
@@ -67,17 +68,19 @@ export default function ChartTab(p) {
   if (accounts.length === 0) {
     return (
       <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-        <p className="text-sm text-white/70">{t('acc.chart_empty')}</p>
-        <button onClick={seedDefaults} disabled={busy} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
-          {busy ? t('common.loading') : t('acc.load_default_chart')}
-        </button>
+        <EmptyState
+          icon="layers"
+          title={t('acc.chart_empty')}
+          actionLabel={t('acc.load_default_chart')}
+          onAction={busy ? undefined : seedDefaults}
+        />
       </div>
     )
   }
 
   return (
     <>
-      <div className="mt-6 space-y-6">
+      <div className="anim-stagger mt-6 space-y-6">
         {TYPES.map((ty) => {
           const roots = accounts.filter((a) => a.type === ty.key && !a.parent_id)
           if (!roots.length) return null
@@ -95,24 +98,24 @@ export default function ChartTab(p) {
         <h2 className="font-bold">{t('acc.add_account')}</h2>
         <p className="mt-1 text-xs text-white/50">{t('acc.add_note')}</p>
         <form onSubmit={addAccount} className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="text-xs text-white/60">{t('acc.name_label')}
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t('acc.name_ph')} className={`${inputCls} ml-2 w-56`} />
+          <label className="min-w-0 max-w-full flex-1 text-xs text-white/60">{t('acc.name_label')}
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t('acc.name_ph')} className={`${inputCls} ml-2 w-full max-w-56 min-w-0`} />
           </label>
-          <label className="text-xs text-white/60">{t('acc.type_label')}
-            <select value={newType} onChange={(e) => { setNewType(e.target.value); setNewParent('') }} className={`${selectCls} ml-2`}>
+          <label className="min-w-0 max-w-full text-xs text-white/60">{t('acc.type_label')}
+            <select value={newType} onChange={(e) => { setNewType(e.target.value); setNewParent('') }} className={`${selectCls} ml-2 max-w-full`}>
               {TYPES.map((ty) => <option key={ty.key} value={ty.key}>{typeLabel(ty.key)}</option>)}
             </select>
           </label>
-          <label className="text-xs text-white/60">{t('acc.parent_label')}
-            <select value={newParent} onChange={(e) => setNewParent(e.target.value)} className={`${selectCls} ml-2`}>
+          <label className="min-w-0 max-w-full flex-1 text-xs text-white/60">{t('acc.parent_label')}
+            <select value={newParent} onChange={(e) => setNewParent(e.target.value)} className={`${selectCls} ml-2 w-full max-w-60 min-w-0`}>
               <option value="">{t('acc.top_level')}</option>
               {accounts.filter((a) => a.type === newType).map((a) => (
                 <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
               ))}
             </select>
           </label>
-          <label className="text-xs text-white/60">{t('acc.code_label')}
-            <input value={newCode} onChange={(e) => setNewCode(e.target.value)} className={`${inputCls} ml-2 w-24`} />
+          <label className="min-w-0 max-w-full text-xs text-white/60">{t('acc.code_label')}
+            <input value={newCode} onChange={(e) => setNewCode(e.target.value)} className={`${inputCls} ml-2 w-24 max-w-full`} />
           </label>
           <button disabled={busy} className="rounded-full bg-lime px-5 py-2 font-bold text-ink disabled:opacity-50">{busy ? t('acc.adding') : t('acc.add_account_button')}</button>
         </form>

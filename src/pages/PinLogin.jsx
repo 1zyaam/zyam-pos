@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { businessPinLogin } from '../lib/api'
 import { useLang } from '../lib/i18n'
+import { HeroArt } from '../components/vectors'
 
 // Quick PIN login — the client's bookmarkable link: #/pin/<business-slug>.
 // Asks ONLY for the PIN the owner set (4–6 digits; the demo PIN is 4 digits).
@@ -96,9 +97,12 @@ export default function PinLogin() {
       </div>
 
       <div className="animate-fade-up relative w-full max-w-md">
-        {/* Frosted glass card */}
+        {/* Frosted glass card — elements fade up in sequence (Pulso
+            entrance). The PIN digits row is deliberately NOT staggered:
+            it also carries .animate-shake on a wrong PIN, and a second
+            animation class would override the shake. */}
         <div className="rounded-3xl border border-white/10 bg-white/[0.06] p-8 shadow-2xl shadow-black/50 backdrop-blur-xl">
-          <div className="flex items-center gap-3">
+          <div className="anim-enter flex items-center gap-3" style={{ animationDelay: '0ms' }}>
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime font-display text-xl font-extrabold text-ink shadow-lg shadow-lime/25">Z</div>
             <div>
               <p className="font-display text-lg font-extrabold leading-none">ZYAM POS</p>
@@ -107,8 +111,12 @@ export default function PinLogin() {
             <span className="ml-auto rounded-full border border-lime/40 bg-lime/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-lime">{t('pin.quick_login')}</span>
           </div>
 
-          <h1 className="mt-8 font-display text-3xl font-extrabold">{t('pin.title')}</h1>
-          <p className="mt-2 text-sm text-white/60">
+          <div aria-hidden className="anim-enter mt-6 flex justify-center" style={{ animationDelay: '30ms' }}>
+            <HeroArt className="h-24 w-auto text-white/70" />
+          </div>
+
+          <h1 className="anim-enter mt-6 font-display text-3xl font-extrabold" style={{ animationDelay: '60ms' }}>{t('pin.title')}</h1>
+          <p className="anim-enter mt-2 text-sm text-white/60" style={{ animationDelay: '120ms' }}>
             {slug ? t('pin.business', { slug }) : t('pin.enter')}
           </p>
 
@@ -133,13 +141,14 @@ export default function PinLogin() {
           <button
             onClick={() => submit(pin)}
             disabled={busy || pin.length < 4}
-            className="mt-6 w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
+            className="anim-enter mt-6 w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
+            style={{ animationDelay: '180ms' }}
           >
             {busy ? t('pin.checking') : t('pin.continue')}
           </button>
-          <p className="mt-3 text-center text-xs text-white/40">{t('pin.hint')}</p>
+          <p className="anim-enter mt-3 text-center text-xs text-white/40" style={{ animationDelay: '240ms' }}>{t('pin.hint')}</p>
 
-          <p className="mt-6 text-center text-sm text-white/50">
+          <p className="anim-enter mt-6 text-center text-sm text-white/50" style={{ animationDelay: '300ms' }}>
             {t('pin.forgot')} <a href="#/login" className="font-semibold text-lime">{t('pin.forgot_link')}</a> {t('pin.forgot_b')}
           </p>
         </div>

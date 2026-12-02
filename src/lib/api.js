@@ -112,6 +112,14 @@ export const adminResetClientPassword = (email) =>
 // only). No student/parent personal data ever reaches an unauthenticated browser.
 export const getPublicSchoolSite = (slug) => callFn('get_public_school_site', { p_slug: slug })
 
+// Public customer ordering web (migration 014) — no login. The server
+// returns only public data (business, enabled payment accounts, active
+// menu); prices are re-checked server-side on place, so a customer can
+// never set a price or total from the browser.
+export const getPublicOrderSite = (slug) => callFn('get_public_order_site', { p_slug: slug })
+export const placeCustomerOrder = (args) => callFn('place_customer_order', args)
+export const markPaymentProofSent = (orderId) => callFn('mark_payment_proof_sent', { p_order_id: orderId })
+
 // Public online admission — creates a PENDING admission for the office to approve.
 export const submitAdmission = (args) => callFn('submit_admission', args)
 

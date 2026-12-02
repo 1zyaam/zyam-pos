@@ -1,9 +1,12 @@
 // useBusiness — resolves the current POS business from either an Authed
 // (email/password) session or a Quick-PIN session (sessionStorage).
-// Auth users: ALL of the owner's businesses are read (ordered by created_at
-// — deterministic, never a bare .limit(1) that flips between businesses),
-// and the owner picks one with the switcher in PosNav. The choice persists
-// in localStorage; the default is the oldest business (Ali's Cafe first).
+// Auth users: ALL of the owner's businesses are read (ordered by
+// created_at with a name tiebreak — deterministic, never a bare
+// .limit(1) that flips between businesses; the two demo businesses
+// share a created_at, so the name tiebreak makes Ali's Cafe the
+// reliable default), and the owner picks one with the switcher in
+// PosNav. The choice persists in localStorage; the default is the
+// oldest business (Ali's Cafe first).
 // PIN sessions: anon RLS denies the businesses row, so the business identity
 // comes from the session payload itself and KPIs come from the
 // pin_dashboard RPC (called with the stored PIN token).
@@ -11,6 +14,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { pinDashboard, businessHeartbeat } from '../lib/api'
 import { getLang, setLang, subscribeLang, formatRs, formatNumber, formatDate, formatDateTime, t } from '../lib/i18n'
+import { setTheme } from '../lib/theme'
 
 const SELECTED_KEY = 'zyam_pos_business_id'
 
@@ -64,6 +68,11 @@ export function useBusiness() {
   useEffect(() => {
     const l = business?.settings?.language
     if (l === 'en' || l === 'ur') setLang(l)
+    // Theme (2026-12-02): same rule as language — the business's saved
+    // settings.theme wins on load / business switch; PIN sessions have no
+    // saved theme, so the localStorage choice stays.
+    const th = business?.settings?.theme
+    if (th === 'light' || th === 'dark') setTheme(th)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business?.id])
 
@@ -94,6 +103,11 @@ export function useBusiness() {
             .select('id, slug, name, mode, restaurant_system, phone, whatsapp, email, address, ntn_strn, branding, settings, status, trial_ends_at, subscription_ends_at')
             .eq('owner_id', user.id)
             .order('created_at', { ascending: true })
+            // Tiebreak: the demo businesses share a created_at, so
+            // without this the default flipped between runs. 'Ali's
+            // Cafe' sorts before 'Bright Future School', so Ali's Cafe
+            // is reliably the default when no stored choice exists.
+            .order('name', { ascending: true })
           if (err) throw err
           if (!cancelled) {
             const list = rows || []
@@ -101,7 +115,9 @@ export function useBusiness() {
             let stored = null
             try { stored = localStorage.getItem(SELECTED_KEY) } catch { /* ignore */ }
             // Deterministic default: the stored choice if it is still one
-            // of the owner's businesses, else the oldest business.
+            // of the owner's businesses, else the oldest business
+            // (created_at, then name — Ali's Cafe before Bright Future
+            // School when the timestamps tie).
             setBusiness(list.find((b) => b.id === stored) || list[0] || null)
             setPinSession(false)
             setError('')

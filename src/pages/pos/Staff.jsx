@@ -3,6 +3,10 @@ import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
+import PageHeader from '../../components/PageHeader'
+import EmptyState from '../../components/EmptyState'
+import Drawer from '../../components/Drawer'
+import { Icon } from '../../components/icons'
 
 // Staff — list with role, active toggle, and whether a PIN is set.
 // PIN hashes are NEVER shown (only a yes/no derived from pin_hash).
@@ -19,6 +23,12 @@ export default function Staff() {
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  function openDrawer() {
+    setMsg('')
+    setDrawerOpen(true)
+  }
 
   // Role code → translated label; falls back to the raw code if the key
   // is missing (never show a raw key).
@@ -66,6 +76,7 @@ export default function Staff() {
       if (error) throw error
       setForm({ name: '', role: 'cashier' })
       setMsg(t('staff.added'))
+      setDrawerOpen(false)
       await load(business.id)
     } catch (e2) {
       setMsg(t('staff.add_failed', { msg: e2.message }))
@@ -78,8 +89,14 @@ export default function Staff() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('nav.staff')}</h1>
-        <p className="mt-1 text-white/60">{t('staff.subtitle')}</p>
+        <PageHeader
+          icon="user"
+          title={t('nav.staff')}
+          subtitle={t('staff.subtitle')}
+          action={business && !pinSession ? (
+            <button type="button" onClick={openDrawer} className="btn-primary btn-press inline-flex items-center gap-1.5"><Icon name="userPlus" size={16} />{t('staff.add_button')}</button>
+          ) : null}
+        />
         {loading ? (
           <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
@@ -92,38 +109,47 @@ export default function Staff() {
         ) : (
           <>
             {err && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
-            <div className="mt-6 grid gap-6 lg:grid-cols-3">
-              <div className="space-y-3 lg:col-span-2">
+            <div className="mt-6">
+              <div className="anim-stagger space-y-3">
                 {staff.length === 0 ? (
-                  <p className="text-sm text-white/50">{t('staff.no_staff')}</p>
+                  <EmptyState icon="user" vector="EmptyGeneric" title={t('staff.no_staff')} actionLabel={t('staff.add_button')} onAction={openDrawer} />
                 ) : staff.map((s) => (
                   <div key={s.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-midnight-card p-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="user" size={20} /></span>
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold">{s.name} {!s.active && <span className="text-xs text-white/40">({t('common.inactive')})</span>}</div>
                       <div className="text-sm text-white/50">{t('staff.role_label', { role: roleLabel(s.role) })}</div>
                     </div>
-                    <button onClick={() => toggleActive(s)} className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold">
+                    <button onClick={() => toggleActive(s)} className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold">
+                      <Icon name={s.active ? 'x' : 'check'} size={14} />
                       {s.active ? t('staff.active_deactivate') : t('staff.inactive_activate')}
                     </button>
                   </div>
                 ))}
                 <p className="text-xs text-white/40">{t('staff.pin_note')}</p>
               </div>
-              <div className="h-fit rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">{t('staff.add_title')}</h2>
-                <form onSubmit={addStaff} className="mt-3 space-y-3">
-                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('staff.name_ph')} className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
-                  <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                    {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                  </select>
-                  <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? t('staff.adding') : t('staff.add_button')}</button>
-                  {msg && <p className="text-sm text-white/70">{msg}</p>}
-                </form>
-              </div>
             </div>
+            <Drawer
+              open={drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              title={t('staff.add_title')}
+              closeLabel={t('common.close')}
+              footer={(
+                <button type="button" className="btn-ghost" onClick={() => setDrawerOpen(false)}>{t('common.cancel')}</button>
+              )}
+            >
+              <form onSubmit={addStaff} className="space-y-3">
+                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('staff.name_ph')} className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
+                <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                  {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+                </select>
+                <button disabled={busy} className="btn-press inline-flex w-full items-center justify-center gap-2 rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50"><Icon name="plus" size={18} />{busy ? t('staff.adding') : t('staff.add_button')}</button>
+                {msg && <p className="text-sm text-white/70">{msg}</p>}
+              </form>
+            </Drawer>
           </>
         )}
-        <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>
+        <p className="mt-6"><a href="#/pos" className="inline-flex items-center gap-1.5 text-lime"><Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}</a></p>
       </div>
     </div>
   )

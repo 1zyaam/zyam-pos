@@ -22,10 +22,18 @@ export default function PlTab({ pl, plFrom, setPlFrom, plTo, setPlTo }) {
           <h3 className="font-semibold text-lime">{t('acc.type_income')}</h3>
           {pl.incomeRows.length === 0 ? (
             <p className="mt-2 text-sm text-white/50">{t('acc.no_income')}</p>
-          ) : pl.incomeRows.map((r) => (
-            <div key={r.id} className="mt-2 flex justify-between gap-2 text-sm">
-              <span>{r.code} — {r.name}</span>
-              <span className="tnum">{fmtRs(r.amount)}</span>
+          ) : pl.incomeRows.map((r, i) => (
+            <div key={r.id} className="mt-3">
+              <div className="flex justify-between gap-2 text-sm">
+                <span>{r.code} — {r.name}</span>
+                <span className="tnum">{fmtRs(r.amount)}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/5">
+                <div
+                  className="anim-bar-grow-x h-full rounded-full bg-lime/70"
+                  style={{ width: `${pl.incomeTotal ? Math.max(0, (r.amount / pl.incomeTotal) * 100) : 0}%`, animationDelay: `${i * 60}ms` }}
+                />
+              </div>
             </div>
           ))}
           <div className="mt-3 flex justify-between border-t border-white/10 pt-2 text-sm font-bold">
@@ -36,10 +44,18 @@ export default function PlTab({ pl, plFrom, setPlFrom, plTo, setPlTo }) {
           <h3 className="font-semibold text-warn">{t('acc.type_expense')}</h3>
           {pl.expenseRows.length === 0 ? (
             <p className="mt-2 text-sm text-white/50">{t('acc.no_expenses')}</p>
-          ) : pl.expenseRows.map((r) => (
-            <div key={r.id} className="mt-2 flex justify-between gap-2 text-sm">
-              <span>{r.code} — {r.name}</span>
-              <span className="tnum">{fmtRs(r.amount)}</span>
+          ) : pl.expenseRows.map((r, i) => (
+            <div key={r.id} className="mt-3">
+              <div className="flex justify-between gap-2 text-sm">
+                <span>{r.code} — {r.name}</span>
+                <span className="tnum">{fmtRs(r.amount)}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/5">
+                <div
+                  className="anim-bar-grow-x h-full rounded-full bg-warn/70"
+                  style={{ width: `${pl.expenseTotal ? Math.max(0, (r.amount / pl.expenseTotal) * 100) : 0}%`, animationDelay: `${i * 60}ms` }}
+                />
+              </div>
             </div>
           ))}
           <div className="mt-3 flex justify-between border-t border-white/10 pt-2 text-sm font-bold">

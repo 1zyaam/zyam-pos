@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getPublicSchoolSite } from '../lib/api'
 import { useLang } from '../lib/i18n'
+import { Icon } from '../components/icons'
 
 // PUBLIC school website — route #/s/<slug>. No login.
 // Only the get_public_school_site RPC is used here: it returns the school
@@ -62,12 +63,17 @@ export default function SchoolSite() {
   if (notFound) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('site.not_found')}</h1>
+        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="alert" size={22} />
+          </span>
+          <span>{t('site.not_found')}</span>
+        </h1>
         <p className="mt-2 text-white/60">
           {t('site.not_found_body')}
         </p>
-        <a href="#/" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          {t('site.back_home')}
+        <a href="#/" className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+          <Icon name="arrowLeft" size={16} />{t('site.back_home')}
         </a>
       </div>
     )
@@ -76,10 +82,15 @@ export default function SchoolSite() {
   if (error) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('site.error_title')}</h1>
+        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="alert" size={22} />
+          </span>
+          <span>{t('site.error_title')}</span>
+        </h1>
         <p className="mt-2 text-white/60">{error}</p>
-        <a href="#/" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          {t('site.back_home')}
+        <a href="#/" className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+          <Icon name="arrowLeft" size={16} />{t('site.back_home')}
         </a>
       </div>
     )
@@ -91,16 +102,22 @@ export default function SchoolSite() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="font-display text-3xl font-extrabold sm:text-4xl">{site?.name || 'School'}</h1>
+      <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold sm:text-4xl">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+          <Icon name="grad" size={22} />
+        </span>
+        <span>{site?.name || 'School'}</span>
+      </h1>
       <p className="mt-1 text-white/60">{t('site.welcome')}</p>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         {[
-          [t('site.students'), counts.students ?? 0],
-          [t('site.teachers'), counts.teachers ?? 0],
-          [t('site.rooms'), counts.rooms ?? 0],
-        ].map(([label, value]) => (
+          [t('site.students'), counts.students ?? 0, 'grad'],
+          [t('site.teachers'), counts.teachers ?? 0, 'chalk'],
+          [t('site.rooms'), counts.rooms ?? 0, 'home'],
+        ].map(([label, value, icon]) => (
           <div key={label} className="rounded-2xl bg-midnight-card p-4">
+            <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name={icon} size={18} /></span>
             <div className="text-sm text-white/60">{label}</div>
             <div className="tnum mt-1 text-2xl font-bold text-lime">{fmtNum(value)}</div>
           </div>
@@ -109,18 +126,21 @@ export default function SchoolSite() {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <div>
-          <h2 className="font-display text-xl font-extrabold">{t('site.announcements')}</h2>
+          <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="bell" size={20} className="text-lime" />{t('site.announcements')}</h2>
           {announcements.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('site.empty_ann')}</p>
+            <p className="mt-4 flex items-center gap-2 rounded-2xl bg-midnight-card p-6 text-white/70"><Icon name="info" size={18} className="shrink-0 text-lime" />{t('site.empty_ann')}</p>
           ) : (
             <div className="mt-4 space-y-3">
               {announcements.map((a, i) => (
-                <div key={i} className="rounded-2xl bg-midnight-card p-4">
-                  <div className="font-semibold">{a.title}</div>
-                  {a.body && <p className="mt-1 text-sm text-white/70">{a.body}</p>}
-                  {a.created_at && (
-                    <p className="mt-2 text-xs text-white/40">{fmtDate(a.created_at)}</p>
-                  )}
+                <div key={i} className="flex items-start gap-3 rounded-2xl bg-midnight-card p-4">
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="bell" size={18} /></span>
+                  <div className="min-w-0">
+                    <div className="font-semibold">{a.title}</div>
+                    {a.body && <p className="mt-1 text-sm text-white/70">{a.body}</p>}
+                    {a.created_at && (
+                      <p className="mt-2 text-xs text-white/40">{fmtDate(a.created_at)}</p>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -128,13 +148,14 @@ export default function SchoolSite() {
         </div>
 
         <div>
-          <h2 className="font-display text-xl font-extrabold">{t('site.classes')}</h2>
+          <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="grad" size={20} className="text-lime" />{t('site.classes')}</h2>
           {classes.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('site.empty_classes')}</p>
+            <p className="mt-4 flex items-center gap-2 rounded-2xl bg-midnight-card p-6 text-white/70"><Icon name="info" size={18} className="shrink-0 text-lime" />{t('site.empty_classes')}</p>
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
               {classes.map((c) => (
-                <span key={String(c)} className="rounded-full border border-white/20 bg-midnight-card px-4 py-2 text-sm font-semibold">
+                <span key={String(c)} className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-midnight-card px-4 py-2 text-sm font-semibold">
+                  <Icon name="grad" size={14} className="text-lime" />
                   {t('site.class_chip', { c })}
                 </span>
               ))}
@@ -142,19 +163,20 @@ export default function SchoolSite() {
           )}
 
           <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-            <h2 className="font-display text-xl font-extrabold">{t('site.admission_open')}</h2>
+            <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="grad" size={20} className="text-lime" />{t('site.admission_open')}</h2>
             <p className="mt-1 text-sm text-white/60">
               {t('site.admission_body')}
             </p>
-            <a href={`#/apply/${slug}`} className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">
+            <a href={`#/apply/${slug}`} className="mt-4 inline-flex items-center gap-2 rounded-full bg-lime px-5 py-3 font-bold text-ink">
+              <Icon name="chevronRight" size={18} />
               {t('site.apply')}
             </a>
           </div>
         </div>
       </div>
 
-      <a href="#/" className="mt-8 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        {t('site.back_home')}
+      <a href="#/" className="mt-8 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+        <Icon name="arrowLeft" size={16} />{t('site.back_home')}
       </a>
     </div>
   )

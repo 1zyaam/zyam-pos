@@ -3,6 +3,10 @@ import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
+import PageHeader from '../../components/PageHeader'
+import EmptyState from '../../components/EmptyState'
+import Drawer from '../../components/Drawer'
+import { Icon } from '../../components/icons'
 
 // School mode — Teachers (owner only). Simple record list + add form.
 // No salary payment flow in this page.
@@ -34,21 +38,32 @@ export default function Teachers() {
   const [form, setForm] = useState(emptyForm)
   const [msg, setMsg] = useState('')
   const [saving, setSaving] = useState(false)
-  const [showForm, setShowForm] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
+  function openDrawer() {
+    setMsg('')
+    setDrawerOpen(true)
+  }
+
+  // Stale-data guard (Pass 2): the effect-driven load is cancelled when
+  // the business switches mid-fetch, so a late response for the old
+  // business can never overwrite the new business's teachers.
   useEffect(() => {
     if (!biz) return
-    loadTeachers(biz.id)
+    let cancelled = false
+    loadTeachers(biz.id, () => cancelled)
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [biz])
 
-  async function loadTeachers(businessId) {
+  async function loadTeachers(businessId, isCancelled = () => false) {
     setLoading(true)
     const { data, error } = await supabase
       .from('teachers')
       .select('id, name, cnic, qualification, joining_date, salary_monthly, subjects')
       .eq('business_id', businessId)
       .order('name', { ascending: true })
+    if (isCancelled()) return
     if (error) setMsg(error.message)
     else setTeachers(data || [])
     setLoading(false)
@@ -86,7 +101,7 @@ export default function Teachers() {
       return
     }
     setForm(emptyForm)
-    setShowForm(false)
+    setDrawerOpen(false)
     setMsg(t('teach.added'))
     loadTeachers(biz.id)
   }
@@ -94,14 +109,19 @@ export default function Teachers() {
   if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('teach.title')}</h1>
+        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="chalk" size={22} />
+          </span>
+          <span>{t('teach.title')}</span>
+        </h1>
         <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/80">
           {t('teach.login_a')}
           <a href="#/login" className="font-semibold text-lime">{t('stu.login_link')}</a>
           {t('stu.login_b')}
         </p>
-        <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          {t('common.back_to_dashboard')}
+        <a href="#/pos/dashboard" className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+          <Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}
         </a>
       </div>
     )
@@ -111,23 +131,26 @@ export default function Teachers() {
     <div className="min-h-screen">
       <PosNav business={biz} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={false} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl font-extrabold">{t('teach.title')} — {biz?.name || ''}</h1>
-          <p className="mt-1 text-white/60">{t('teach.count', { count: teachers.length })}</p>
-        </div>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="rounded-full bg-lime px-5 py-3 font-bold text-ink"
-        >
-          {showForm ? t('teach.close_form') : t('teach.add_teacher')}
-        </button>
-      </div>
+      <PageHeader
+        icon="chalk"
+        title={`${t('teach.title')} — ${biz?.name || ''}`}
+        subtitle={t('teach.count', { count: teachers.length })}
+        action={(
+          <button type="button" onClick={openDrawer} className="btn-primary btn-press inline-flex items-center gap-1.5"><Icon name="userPlus" size={16} />{t('teach.add_teacher')}</button>
+        )}
+      />
 
-      {showForm && (
-        <form onSubmit={addTeacher} className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-          <h2 className="font-display text-xl font-extrabold">{t('teach.new_teacher')}</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={t('teach.new_teacher')}
+        closeLabel={t('common.close')}
+        footer={(
+          <button type="button" className="btn-ghost" onClick={() => setDrawerOpen(false)}>{t('common.cancel')}</button>
+        )}
+      >
+        <form onSubmit={addTeacher} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('teach.ph_name')} className={inputCls} />
             <input value={form.qualification} onChange={(e) => set('qualification', e.target.value)} placeholder={t('teach.ph_qualification')} className={inputCls} />
             <input value={form.subjects} onChange={(e) => set('subjects', e.target.value)} placeholder={t('teach.ph_subjects')} className={inputCls} />
@@ -138,18 +161,25 @@ export default function Teachers() {
             </label>
             <input value={form.cnic} onChange={(e) => set('cnic', e.target.value)} placeholder={t('teach.ph_cnic')} className={inputCls} />
           </div>
-          <button disabled={saving} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
+          <button disabled={saving} className="btn-press mt-4 inline-flex items-center gap-2 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
+            <Icon name="check" size={18} />
             {saving ? t('common.saving') : t('teach.save')}
           </button>
+          {msg && <p className="text-sm text-white/70">{msg}</p>}
         </form>
-      )}
+      </Drawer>
 
       {msg && <p className="mt-4 text-sm text-white/80">{msg}</p>}
 
       {loading ? (
-        <p className="mt-6 text-white/60">{t('common.loading')}</p>
+        <div className="mt-6 space-y-3 rounded-2xl bg-midnight-card p-4" aria-hidden>
+          <div className="skeleton h-5 w-2/3" />
+          <div className="skeleton h-5 w-1/2" />
+          <div className="skeleton h-5 w-3/5" />
+          <div className="skeleton h-5 w-1/2" />
+        </div>
       ) : teachers.length === 0 ? (
-        <p className="mt-6 rounded-2xl bg-midnight-card p-6 text-white/70">{t('teach.empty')}</p>
+        <EmptyState icon="chalk" vector="EmptyGeneric" title={t('teach.empty')} actionLabel={t('teach.add_teacher')} onAction={openDrawer} />
       ) : (
         <div className="mt-6 overflow-x-auto rounded-2xl bg-midnight-card">
           <table className="w-full min-w-[760px] text-left text-sm">
@@ -166,7 +196,7 @@ export default function Teachers() {
             <tbody>
               {teachers.map((t) => (
                 <tr key={t.id} className="border-b border-white/5 last:border-0">
-                  <td className="px-4 py-3 font-semibold">{t.name}</td>
+                  <td className="px-4 py-3 font-semibold"><span className="inline-flex items-center gap-2"><Icon name="chalk" size={16} className="shrink-0 text-lime" />{t.name}</span></td>
                   <td className="px-4 py-3 text-white/80">{t.qualification || '—'}</td>
                   <td className="px-4 py-3 text-white/80">{subjectsText(t)}</td>
                   <td className="tnum px-4 py-3">{fmtRs(t.salary_monthly)}</td>
@@ -179,8 +209,8 @@ export default function Teachers() {
         </div>
       )}
 
-      <a href="#/pos/dashboard" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        {t('common.back_to_dashboard')}
+      <a href="#/pos/dashboard" className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+        <Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}
       </a>
     </div>
     </div>

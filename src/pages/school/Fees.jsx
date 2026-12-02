@@ -3,7 +3,10 @@ import { supabase } from '../../lib/supabase'
 import { useBusiness } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
+import PageHeader from '../../components/PageHeader'
+import EmptyState from '../../components/EmptyState'
 import { recordFeeCollection } from '../../lib/api'
+import { Icon } from '../../components/icons'
 
 // School mode — Fees (owner only).
 // Vouchers + fee heads are read directly (owner RLS). Fee collection goes
@@ -48,13 +51,18 @@ export default function Fees() {
     return v !== k ? v : (status || '—')
   }
 
+  // Stale-data guard (Pass 2): the effect-driven load is cancelled when
+  // the business switches mid-fetch, so a late response for the old
+  // business can never overwrite the new business's vouchers/heads.
   useEffect(() => {
     if (!biz) return
-    loadAll(biz.id)
+    let cancelled = false
+    loadAll(biz.id, () => cancelled)
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [biz])
 
-  async function loadAll(businessId) {
+  async function loadAll(businessId, isCancelled = () => false) {
     setLoading(true)
     const [{ data: vData, error: vErr }, { data: hData, error: hErr }] = await Promise.all([
       supabase
@@ -68,6 +76,7 @@ export default function Fees() {
         .eq('business_id', businessId)
         .order('name', { ascending: true }),
     ])
+    if (isCancelled()) return
     if (vErr) setMsg(vErr.message)
     else setVouchers(vData || [])
     if (hErr) setMsg(hErr.message)
@@ -158,14 +167,19 @@ export default function Fees() {
   if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('fees.title')}</h1>
+        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="money" size={22} />
+          </span>
+          <span>{t('fees.title')}</span>
+        </h1>
         <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/80">
           {t('fees.login_a')}
           <a href="#/login" className="font-semibold text-lime">{t('stu.login_link')}</a>
           {t('stu.login_b')}
         </p>
-        <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          {t('common.back_to_dashboard')}
+        <a href="#/pos/dashboard" className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+          <Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}
         </a>
       </div>
     )
@@ -175,21 +189,27 @@ export default function Fees() {
     <div className="min-h-screen">
       <PosNav business={biz} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={false} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="font-display text-3xl font-extrabold">{t('fees.title')} — {biz?.name || ''}</h1>
-      <p className="mt-1 text-white/60">{t('fees.subtitle')}</p>
+      <PageHeader
+        icon="money"
+        title={`${t('fees.title')} — ${biz?.name || ''}`}
+        subtitle={t('fees.subtitle')}
+      />
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="anim-stagger mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-2xl bg-midnight-card p-4">
+          <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="money" size={18} /></span>
           <div className="text-sm text-white/60">{t('fees.total_outstanding')}</div>
           <div className="tnum mt-1 text-2xl font-bold text-lime">{fmtRs(outstanding)}</div>
         </div>
         <div className="rounded-2xl bg-midnight-card p-4">
+          <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="clock" size={18} /></span>
           <div className="text-sm text-white/60">{t('fees.pending_vouchers')}</div>
           <div className="tnum mt-1 text-2xl font-bold text-lime">
             {fmtNum(vouchers.filter((v) => v.status === 'pending').length)}
           </div>
         </div>
         <div className="rounded-2xl bg-midnight-card p-4">
+          <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="checkCircle" size={18} /></span>
           <div className="text-sm text-white/60">{t('fees.partial_paid')}</div>
           <div className="tnum mt-1 text-2xl font-bold text-lime">
             {fmtNum(vouchers.filter((v) => v.status === 'partial').length)} / {fmtNum(vouchers.filter((v) => v.status === 'paid').length)}
@@ -201,16 +221,17 @@ export default function Fees() {
 
       {/* Vouchers */}
       <div className="mt-8 flex flex-wrap items-center gap-2">
-        <h2 className="font-display text-xl font-extrabold">{t('fees.vouchers')}</h2>
-        <div className="ml-auto flex gap-2">
+        <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="receipt" size={20} className="text-lime" />{t('fees.vouchers')}</h2>
+        <div className="ml-auto flex flex-wrap gap-2">
           {['all', 'pending', 'partial', 'paid'].map((s) => (
             <button
               key={s}
               onClick={() => setStatusFilter(s)}
-              className={`rounded-full px-4 py-2 text-sm font-semibold ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold ${
                 statusFilter === s ? 'bg-lime text-ink' : 'border border-white/20 text-white/70'
               }`}
             >
+              <Icon name={s === 'all' ? 'layers' : s === 'pending' ? 'clock' : s === 'partial' ? 'wallet' : 'checkCircle'} size={14} />
               {s === 'all' ? t('common.all') : statusLabel(s)}
             </button>
           ))}
@@ -218,9 +239,13 @@ export default function Fees() {
       </div>
 
       {loading ? (
-        <p className="mt-6 text-white/60">{t('common.loading')}</p>
+        <div className="mt-4 space-y-3 rounded-2xl bg-midnight-card p-4" aria-hidden>
+          <div className="skeleton h-5 w-2/3" />
+          <div className="skeleton h-5 w-1/2" />
+          <div className="skeleton h-5 w-3/5" />
+        </div>
       ) : filtered.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('fees.empty_vouchers')}</p>
+        <EmptyState icon="receipt" vector="EmptyGeneric" title={t('fees.empty_vouchers')} />
       ) : (
         <div className="mt-4 overflow-x-auto rounded-2xl bg-midnight-card">
           <table className="w-full min-w-[820px] text-left text-sm">
@@ -260,8 +285,9 @@ export default function Fees() {
                     <button
                       onClick={() => openCollect(v)}
                       disabled={v.status === 'paid'}
-                      className="rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink disabled:opacity-40"
                     >
+                      <Icon name="wallet" size={14} />
                       {t('fees.collect')}
                     </button>
                   </td>
@@ -309,10 +335,12 @@ export default function Fees() {
             </label>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button disabled={collecting} className="rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
+            <button disabled={collecting} className="inline-flex items-center gap-2 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
+              <Icon name="check" size={18} />
               {collecting ? t('common.saving') : t('fees.collect_btn')}
             </button>
-            <button type="button" onClick={() => setSelected(null)} className="rounded-full border border-white/20 px-5 py-3 font-semibold">
+            <button type="button" onClick={() => setSelected(null)} className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 font-semibold">
+              <Icon name="x" size={18} />
               {t('common.cancel')}
             </button>
           </div>
@@ -321,13 +349,23 @@ export default function Fees() {
       )}
 
       {/* Fee heads */}
-      <h2 className="mt-10 font-display text-xl font-extrabold">{t('fees.heads')}</h2>
-      {heads.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-midnight-card p-6 text-white/70">{t('fees.empty_heads')}</p>
+      <h2 className="mt-10 flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="file" size={20} className="text-lime" />{t('fees.heads')}</h2>
+      {loading ? (
+        <div className="anim-stagger mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-hidden>
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="space-y-2 rounded-2xl bg-midnight-card p-4">
+              <div className="skeleton h-5 w-1/2" />
+              <div className="skeleton h-6 w-1/3" />
+            </div>
+          ))}
+        </div>
+      ) : heads.length === 0 ? (
+        <EmptyState icon="file" vector="EmptyGeneric" title={t('fees.empty_heads')} />
       ) : (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="anim-stagger mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {heads.map((h) => (
             <div key={h.id} className="rounded-2xl bg-midnight-card p-4">
+              <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="file" size={18} /></span>
               <div className="font-semibold">{h.name}</div>
               <div className="tnum mt-1 text-xl font-bold text-lime">{fmtRs(h.amount)}</div>
             </div>
@@ -344,12 +382,12 @@ export default function Fees() {
           onChange={(e) => setHeadForm((f) => ({ ...f, amount: e.target.value }))}
           placeholder={t('fees.ph_head_amount')} className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
         />
-        <button className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('fees.add_head')}</button>
+        <button className="inline-flex items-center gap-1.5 rounded-full bg-lime px-5 py-3 font-bold text-ink"><Icon name="plus" size={18} />{t('fees.add_head')}</button>
       </form>
       {headMsg && <p className="mt-3 text-sm text-white/80">{headMsg}</p>}
 
-      <a href="#/pos/dashboard" className="mt-8 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        {t('common.back_to_dashboard')}
+      <a href="#/pos/dashboard" className="mt-8 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+        <Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}
       </a>
     </div>
     </div>

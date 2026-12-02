@@ -5,6 +5,8 @@ import { MODES } from '../../lib/modes'
 import { useBusiness, fmtRs, startOfTodayISO } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
+import PageHeader from '../../components/PageHeader'
+import CountUp from '../../components/CountUp'
 
 // Dashboard — REAL KPIs from Supabase. No hardcoded numbers anywhere:
 // today's sale + orders today come from orders, low stock from products,
@@ -126,18 +128,25 @@ export default function Dashboard() {
     : access?.reason === 'business_not_found' ? t('dash.access_not_found')
     : ''
 
+  // KPI cards: numeric KPIs count up (Pulso motion pass) via CountUp
+  // with the page's own formatters (fmtRs / fmtNum — Urdu digits and the
+  // Rs prefix stay exactly as before). Low stock shows item NAMES, not a
+  // number, so it stays plain text — counting up a name list would be
+  // fake. A null numeric value means "no data yet" and renders '—'.
+  // NOTE: no "updated just now" pulse chip — no real updated-at timestamp
+  // exists on this data, and a ticking clock would be invented.
   const cards = pinSession
     ? [
-        [t('dash.today_sale'), pinSale != null ? fmtRs(pinSale) : '—'],
-        [t('dash.orders_today'), pinOrders != null ? fmtNum(pinOrders) : '—'],
-        [t('dash.low_stock'), pinLow ? (pinLow.length ? pinLow.join(', ') : t('dash.none')) : '—'],
-        [t('dash.pending_orders'), pinPending != null ? fmtNum(pinPending) : '—'],
+        { label: t('dash.today_sale'), value: pinSale, format: fmtRs },
+        { label: t('dash.orders_today'), value: pinOrders, format: fmtNum },
+        { label: t('dash.low_stock'), text: pinLow ? (pinLow.length ? pinLow.join(', ') : t('dash.none')) : null },
+        { label: t('dash.pending_orders'), value: pinPending, format: fmtNum },
       ]
     : [
-        [t('dash.today_sale'), kpis ? fmtRs(kpis.sale) : '—'],
-        [t('dash.orders_today'), kpis ? fmtNum(kpis.orders) : '—'],
-        [t('dash.low_stock'), kpis ? (kpis.low.length ? kpis.low.join(', ') : t('dash.none')) : '—'],
-        [t('dash.pending_orders'), kpis ? fmtNum(kpis.pending) : '—'],
+        { label: t('dash.today_sale'), value: kpis ? kpis.sale : null, format: fmtRs },
+        { label: t('dash.orders_today'), value: kpis ? kpis.orders : null, format: fmtNum },
+        { label: t('dash.low_stock'), text: kpis ? (kpis.low.length ? kpis.low.join(', ') : t('dash.none')) : null },
+        { label: t('dash.pending_orders'), value: kpis ? kpis.pending : null, format: fmtNum },
       ]
 
   return (
@@ -181,10 +190,11 @@ export default function Dashboard() {
           </div>
         ) : (
           <>
-            <h1 className="font-display text-3xl font-extrabold">{t('nav.dashboard')} — {business.name}</h1>
-            <p className="mt-1 text-white/60">
-              {pinSession ? t('dash.subtitle_pin') : t('dash.subtitle_live')}
-            </p>
+            <PageHeader
+              icon="dashboard"
+              title={`${t('nav.dashboard')} — ${business.name}`}
+              subtitle={pinSession ? t('dash.subtitle_pin') : t('dash.subtitle_live')}
+            />
             {error && <p className="mt-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{error}</p>}
             {accessBlocked && (
               <div className="mt-4 rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm font-semibold text-warn">
@@ -196,18 +206,24 @@ export default function Dashboard() {
                 {t('dash.pin_kpi_note_a')}<a href="#/login" className="font-semibold text-lime">{t('common.login_email')}</a>{t('dash.pin_kpi_note_b')}
               </p>
             )}
-            <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {cards.map(([label, value]) => (
-                <div key={label} className="rounded-2xl bg-midnight-card p-4">
-                  <div className="text-sm text-white/60">{label}</div>
-                  <div className="tnum mt-1 text-2xl font-bold text-lime">{kpiLoading && !pinSession ? '…' : value}</div>
+            <div className="anim-stagger mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {cards.map((card) => (
+                <div key={card.label} className="card-lift rounded-2xl bg-midnight-card p-4">
+                  <div className="text-sm text-white/60">{card.label}</div>
+                  <div className="tnum mt-1 text-2xl font-bold text-lime">
+                    {kpiLoading && !pinSession ? '…' : card.value != null ? (
+                      <CountUp value={card.value} format={card.format} />
+                    ) : (
+                      card.text ?? '—'
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              <a href="#/pos/billing" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('dash.open_billing')}</a>
-              <a href="#/pos/reports" className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('dash.reports')}</a>
-              <a href="#/" className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('common.back_to_website')}</a>
+              <a href="#/pos/billing" className="btn-press rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('dash.open_billing')}</a>
+              <a href="#/pos/reports" className="btn-press rounded-full border border-white/20 px-5 py-3 font-semibold">{t('dash.reports')}</a>
+              <a href="#/" className="btn-press rounded-full border border-white/20 px-5 py-3 font-semibold">{t('common.back_to_website')}</a>
             </div>
 
             {/* Quick PIN login — owner sets a 6-digit PIN once; the special link

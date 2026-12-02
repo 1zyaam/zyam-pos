@@ -6,6 +6,7 @@
 import { TYPES, TYPE_LABEL, EMPTY_LINE, inputCls, selectCls } from './shared'
 import { fmtRs } from '../../../hooks/useBusiness'
 import { useLang } from '../../../lib/i18n'
+import EmptyState from '../../../components/EmptyState'
 
 export default function JournalTab(p) {
   const {
@@ -82,7 +83,7 @@ export default function JournalTab(p) {
       <div className="mt-6 rounded-2xl bg-midnight-card p-4">
         <h2 className="font-bold">{t('acc.recent_entries')}</h2>
         {entries.length === 0 ? (
-          <p className="mt-2 text-sm text-white/50">{t('acc.no_entries')}</p>
+          <EmptyState icon="file" title={t('acc.no_entries')} />
         ) : entries.slice(0, 50).map((e) => (
           <div key={e.id} className="mt-3 border-t border-white/5 pt-3 text-sm">
             <div className="flex flex-wrap justify-between gap-2">

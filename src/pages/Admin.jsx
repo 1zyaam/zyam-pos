@@ -14,6 +14,7 @@ import {
   adminSetPin,
 } from '../lib/api'
 import { isBackendConfigured } from '../lib/supabase'
+import { ConfirmModal } from '../components/Modal.jsx'
 import { TOKEN_KEY, NAV_ITEMS, isOnline, isSessionExpired, flagLabel } from './admin/shared'
 import { RailIcon } from './admin/widgets'
 
@@ -66,6 +67,8 @@ export default function Admin() {
 
   const [busy, setBusy] = useState('')
   const [actionMsg, setActionMsg] = useState('')
+  // Pending Freeze/Suspend confirmation (proper modal, no raw browser dialog).
+  const [accessConfirm, setAccessConfirm] = useState(null) // { status, label } | null
 
   const [subEndsAt, setSubEndsAt] = useState('')
   const [subStatus, setSubStatus] = useState('')
@@ -257,8 +260,17 @@ export default function Admin() {
   async function handleAccess(status, label) {
     if (!selectedId) return
     // Freeze / Suspend is one click away from locking a paying client —
-    // confirm first. Freeze never deletes data.
-    if ((status === 'frozen' || status === 'suspended') && !window.confirm(`${label} "${selected?.name || 'this client'}"? Data delete nahi hoga — sirf access band hoga.`)) return
+    // confirm first in a proper modal (never a raw browser dialog).
+    // Freeze never deletes data.
+    if (status === 'frozen' || status === 'suspended') {
+      setAccessConfirm({ status, label })
+      return
+    }
+    await doAccess(status, label)
+  }
+
+  async function doAccess(status, label) {
+    if (!selectedId) return
     setBusy(`access:${status}`)
     setActionMsg('')
     try {
@@ -700,6 +712,23 @@ export default function Admin() {
           </Suspense>
         </main>
       </div>
+
+      {/* Freeze / Suspend confirmation — admin panel stays English. */}
+      <ConfirmModal
+        open={!!accessConfirm}
+        title={accessConfirm ? `${accessConfirm.label} this client?` : ''}
+        body={accessConfirm ? `${accessConfirm.label} "${selected?.name || 'this client'}"? Data will NOT be deleted — only access will be blocked.` : ''}
+        confirmLabel={accessConfirm ? accessConfirm.label : 'Confirm'}
+        cancelLabel="Cancel"
+        danger
+        busy={busy !== ''}
+        onConfirm={() => {
+          const c = accessConfirm
+          setAccessConfirm(null)
+          if (c) doAccess(c.status, c.label)
+        }}
+        onCancel={() => setAccessConfirm(null)}
+      />
     </div>
   )
 }

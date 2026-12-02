@@ -4,6 +4,10 @@ import { placeOrder, voidOrder, recordPayment } from '../../lib/api'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
+import Receipt from '../../components/Receipt'
+import { ConfirmModal } from '../../components/Modal.jsx'
+import EmptyState from '../../components/EmptyState.jsx'
+import { Icon } from '../../components/icons'
 
 // Billing — REAL products from Supabase. The server (place_order) re-prices
 // every line from its own products table, applies the best single deal and
@@ -47,6 +51,12 @@ export default function Billing() {
   const [orderType, setOrderType] = useState('dinein')
   const [tableId, setTableId] = useState('')
   const [waiter, setWaiter] = useState('')
+  // Delivery boy — delivery orders only; stored server-side in
+  // orders.rider_name via place_order p_delivery_boy (migration 013).
+  const [deliveryBoy, setDeliveryBoy] = useState('')
+  // Void confirm target: null | 'receipt' | <order id>. The ConfirmModal
+  // asks first; the actual void runs only from its onConfirm.
+  const [voidTarget, setVoidTarget] = useState(null)
   const [method, setMethod] = useState('cash')
   const [customers, setCustomers] = useState([])
   const [customerId, setCustomerId] = useState('')
@@ -129,7 +139,7 @@ export default function Billing() {
     if (!business?.id) return
     try {
       const { data: ords, error: oerr } = await supabase
-        .from('orders').select('id, order_no, type, status, total, table_id, waiter_name, created_at')
+        .from('orders').select('id, order_no, type, status, total, table_id, waiter_name, rider_name, created_at')
         .eq('business_id', business.id).order('created_at', { ascending: false }).limit(30)
       if (oerr) throw oerr
       const ids = (ords || []).map((o) => o.id)
@@ -216,6 +226,7 @@ export default function Billing() {
         p_pay_full: true,
         p_customer_id: (method === 'udhaar' || method === 'points') ? customerId : null,
         p_waiter: waiter.trim() || null,
+        p_delivery_boy: orderType === 'delivery' ? (deliveryBoy.trim() || null) : null,
       })
       setReceipt(res)
       setReceiptLines(lines.map((l) => ({ name: l.name, qty: l.qty, price: l.price })))
@@ -262,6 +273,7 @@ export default function Billing() {
 
   async function voidReceipt() {
     if (!receipt?.order_id) return
+    setVoidTarget(null)
     setBusy(true)
     try {
       await voidOrder(receipt.order_id)
@@ -278,6 +290,7 @@ export default function Billing() {
 
   async function voidOrderRow(orderId) {
     if (!orderId || settleBusy) return
+    setVoidTarget(null)
     setSettleBusy(true)
     setOrdersMsg('')
     try {
@@ -332,14 +345,49 @@ export default function Billing() {
     setVoided(false)
     setMsg('')
     setWaiter('')
+    setDeliveryBoy('')
     setTableId('')
+  }
+
+  // Download receipt — a standalone self-contained HTML receipt file
+  // (white, print-ready, same content as the Receipt component, inline
+  // styles, no external deps). A real generated receipt file, not a
+  // screenshot. Filename: receipt-{order_no}.html
+  function escHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  }
+  function downloadReceipt() {
+    if (!receipt) return
+    const total = Number(receipt.total || 0)
+    const paid = Number(receipt.paid || 0)
+    const balance = Math.max(0, total - paid)
+    const title = business?.branding?.invoice_prefix
+      ? `${escHtml(business.branding.invoice_prefix)}${receipt.order_no}`
+      : `Receipt — Order #${receipt.order_no}`
+    const lineRows = (receiptLines || []).map((l) =>
+      `<div style="display:flex;justify-content:space-between;gap:12px;font-size:14px;margin:6px 0;"><span>${fmtNum(l.qty)} × ${escHtml(l.name)}</span><span>${escHtml(fmtRs(Number(l.price || 0) * Number(l.qty || 0)))}</span></div>`).join('')
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>body{margin:0;background:#eee;font-family:system-ui,sans-serif;color:#111}.r{max-width:340px;margin:24px auto;background:#fff;padding:24px 20px;text-align:center}.logo{width:44px;height:44px;line-height:44px;margin:0 auto;background:#c6f135;color:#141414;border-radius:12px;font-size:24px;font-weight:800}.h{font-size:20px;font-weight:800;margin:12px 0 4px}.s{font-size:12px;color:#444;margin:2px 0}.sep{border-top:1px dashed #999;margin:16px 0}.row{display:flex;justify-content:space-between;font-size:14px;margin:6px 0}.tot{display:flex;justify-content:space-between;font-size:16px;font-weight:800;border-top:1px dashed #999;padding-top:8px;margin-top:8px}.f{font-size:12px;font-weight:600;margin-top:4px}@media print{body{background:#fff}.r{margin:0;max-width:80mm}}</style></head><body><div class="r"><div class="logo">Z</div><div class="h">${escHtml(business?.name || 'ZYAM POS')}</div>${business?.phone ? `<p class="s">${escHtml(t('common.phone'))}: ${escHtml(business.phone)}</p>` : ''}${business?.address ? `<p class="s">${escHtml(business.address)}</p>` : ''}${business?.ntn_strn ? `<p class="s">${escHtml(t('bill.ntn_label', { code: business.ntn_strn }))}</p>` : ''}<div class="sep"></div><div style="font-size:14px;font-weight:700">${title}</div><p class="s">${escHtml(fmtDateTime(receipt.created_at || new Date().toISOString()))}</p><div class="sep"></div><div style="text-align:left">${lineRows}</div><div class="sep"></div><div class="row"><span>${escHtml(t('bill.subtotal'))}</span><span>${escHtml(fmtRs(receipt.subtotal))}</span></div><div class="row"><span>${escHtml(t('bill.discount'))}</span><span>−${escHtml(fmtRs(receipt.discount))}</span></div><div class="row"><span>${escHtml(t('bill.tax'))}</span><span>${escHtml(fmtRs(receipt.tax))}</span></div><div class="tot"><span>${escHtml(t('bill.total_final'))}</span><span>${escHtml(fmtRs(total))}</span></div><div class="row"><span>${escHtml(t('bill.paid'))}</span><span>${escHtml(fmtRs(paid))}</span></div>${balance > 0 ? `<div class="row" style="font-weight:700;color:#b91c1c"><span>${escHtml(t('bill.balance_due'))}</span><span>${escHtml(fmtRs(balance))}</span></div>` : ''}<div class="sep"></div>${business?.branding?.receipt_footer ? `<p class="f">${escHtml(business.branding.receipt_footer)}</p>` : ''}</div></body></html>`
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `receipt-${receipt.order_no}.html`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   return (
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('nav.billing')}{business ? ` — ${business.name}` : ''}</h1>
+        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="receipt" size={22} />
+          </span>
+          <span>{t('nav.billing')}{business ? ` — ${business.name}` : ''}</span>
+        </h1>
         <p className="mt-1 text-white/60">{t('bill.subtitle')}</p>
 
         {loading ? (
@@ -363,63 +411,42 @@ export default function Billing() {
             {loadError && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{loadError}</p>}
 
             {receipt ? (
-              <div id="print-area" className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
-                {/* Business profile + branding from Settings — a receipt
-                    without the business name, phone and footer is not a
-                    real receipt. */}
-                <h2 className="font-display text-xl font-extrabold">{business.name}</h2>
-                {business.phone && <p className="mt-0.5 text-sm text-white/60">{t('common.phone')}: {business.phone}</p>}
-                {business.address && <p className="text-sm text-white/60">{business.address}</p>}
-                {business.ntn_strn && <p className="text-sm text-white/60">{t('bill.ntn_label', { code: business.ntn_strn })}</p>}
-                <p className="mt-2 text-sm text-white/60">
-                  {business.branding?.invoice_prefix
-                    ? t('bill.invoice_label', { prefix: business.branding.invoice_prefix, no: receipt.order_no })
-                    : t('bill.receipt_label', { no: receipt.order_no })}
-                </p>
-                <p className="mt-1 text-sm text-white/60">{t('common.status')}: <span className="font-semibold text-lime">{voided ? t('bill.status_voided') : statusLabel(receipt.status)}</span></p>
-                <div className="mt-4 space-y-2">
-                  {receiptLines.map((l) => (
-                    <div key={l.name} className="flex justify-between text-sm">
-                      <span>{fmtNum(l.qty)} × {l.name}</span>
-                      <span className="tnum">{fmtRs(Number(l.price) * l.qty)}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-4 space-y-1 border-t border-white/10 pt-3 text-sm">
-                  <div className="flex justify-between"><span className="text-white/60">{t('bill.subtotal')}</span><span className="tnum">{fmtRs(receipt.subtotal)}</span></div>
-                  <div className="flex justify-between"><span className="text-white/60">{t('bill.discount')}</span><span className="tnum">−{fmtRs(receipt.discount)}</span></div>
-                  <div className="flex justify-between"><span className="text-white/60">{t('bill.tax')}</span><span className="tnum">{fmtRs(receipt.tax)}</span></div>
-                  <div className="flex justify-between font-bold"><span>{t('bill.total_final')}</span><span className="tnum text-lime">{fmtRs(receipt.total)}</span></div>
-                  <div className="flex justify-between"><span className="text-white/60">{t('bill.paid')}</span><span className="tnum">{fmtRs(receipt.paid)}</span></div>
-                  {Number(receipt.total) > Number(receipt.paid) && (
-                    <div className="flex justify-between text-warn"><span>{t('bill.balance_due')}</span><span className="tnum">{fmtRs(Number(receipt.total) - Number(receipt.paid))}</span></div>
-                  )}
-                </div>
-                {business.branding?.receipt_footer && (
-                  <p className="mt-4 border-t border-white/10 pt-3 text-center text-sm text-white/60">{business.branding.receipt_footer}</p>
-                )}
-                {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
-                <div className="mt-5 flex flex-wrap gap-3">
-                  <button onClick={newOrder} className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('bill.new_order')}</button>
+              <div className="mt-6">
+                <Receipt business={business} receipt={receipt} lines={receiptLines} voided={voided} />
+                {msg && <p className="mt-3 text-center text-sm text-white/70">{msg}</p>}
+                <div className="mx-auto mt-5 flex max-w-[340px] flex-wrap justify-center gap-3">
+                  <button onClick={newOrder} className="inline-flex items-center gap-2 rounded-full bg-lime px-5 py-3 font-bold text-ink"><Icon name="plus" size={18} />{t('bill.new_order')}</button>
                   {/* Print shows only when the printer is on (Settings;
                       defaults ON when never set). window.print() opens the
                       browser's native print dialog — in a headless/cloud
                       browser that dialog is never dismissed, so the click
                       looks frozen; on a real device it is a normal dialog. */}
                   {business.settings?.printer?.enabled !== false && (
-                    <button onClick={() => window.print()} className="rounded-full border border-white/20 px-5 py-3 font-semibold">{t('bill.print_receipt')}</button>
+                    <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 font-semibold"><Icon name="printer" size={18} />{t('ui.receipt_print')}</button>
                   )}
+                  <button onClick={downloadReceipt} className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 font-semibold"><Icon name="download" size={18} />{t('ui.receipt_download')}</button>
                   {!voided && (
-                    <button onClick={voidReceipt} disabled={busy} className="rounded-full border border-bad/60 px-5 py-3 font-semibold text-bad disabled:opacity-50">
-                      {t('bill.void_order')}
+                    <button onClick={() => setVoidTarget('receipt')} disabled={busy} className="inline-flex items-center gap-2 rounded-full border border-bad/60 px-5 py-3 font-semibold text-bad disabled:opacity-50">
+                      <Icon name="trash" size={18} />{t('bill.void_order')}
                     </button>
                   )}
                 </div>
-                {voided && <p className="mt-3 text-sm text-ok">{t('bill.voided_note')}</p>}
+                {voided && <p className="mt-3 text-center text-sm text-ok">{t('bill.voided_note')}</p>}
+                <ConfirmModal
+                  open={voidTarget === 'receipt'}
+                  title={t('ui.confirm_void_title')}
+                  body={t('ui.confirm_void_body', { no: receipt.order_no })}
+                  confirmLabel={t('ui.confirm_void')}
+                  cancelLabel={t('common.cancel')}
+                  danger
+                  busy={busy}
+                  onConfirm={voidReceipt}
+                  onCancel={() => setVoidTarget(null)}
+                />
               </div>
             ) : (
-              <div className="mt-6 grid gap-6 lg:grid-cols-3">
-                <div className="lg:col-span-2">
+              <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <div className="min-w-0 lg:col-span-2">
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
@@ -427,19 +454,18 @@ export default function Billing() {
                     className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
                   />
                   <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                    <button onClick={() => setCatFilter('all')} className={catFilter === 'all' ? 'shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'shrink-0 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}>{t('common.all')}</button>
+                    <button onClick={() => setCatFilter('all')} className={catFilter === 'all' ? 'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}><Icon name="layers" size={14} />{t('common.all')}</button>
                     {categories.map((c) => (
-                      <button key={c.id} onClick={() => setCatFilter(c.id)} className={catFilter === c.id ? 'shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'shrink-0 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}>{c.name}</button>
+                      <button key={c.id} onClick={() => setCatFilter(c.id)} className={catFilter === c.id ? 'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}><Icon name="tag" size={14} />{c.name}</button>
                     ))}
                   </div>
                   {filtered.length === 0 ? (
-                    <p className="mt-6 text-sm text-white/50">
-                      {products.length === 0 ? t('bill.no_products') : t('bill.no_match')}
-                    </p>
+                    <EmptyState icon="box" vector="EmptyProducts" title={products.length === 0 ? t('bill.no_products') : t('bill.no_match')} />
                   ) : (
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="anim-stagger mt-4 grid gap-3 sm:grid-cols-2">
                       {filtered.map((p) => (
-                        <button key={p.id} onClick={() => add(p)} className="rounded-2xl bg-midnight-card p-4 text-left hover:outline hover:outline-lime">
+                        <button key={p.id} onClick={() => add(p)} className="card-lift rounded-2xl bg-midnight-card p-4 text-left hover:outline hover:outline-lime">
+                          <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="box" size={18} /></span>
                           <div className="font-semibold">{p.name}</div>
                           <div className="tnum mt-1 text-lime">{fmtRs(p.price)}</div>
                           <div className="mt-1 text-xs text-white/40">{t('bill.stock', { count: Number(p.stock || 0) })}</div>
@@ -449,16 +475,16 @@ export default function Billing() {
                   )}
                 </div>
 
-                <div className="rounded-2xl bg-midnight-card p-4">
-                  <h2 className="font-bold">{t('bill.order')}</h2>
-                  {lines.length === 0 && <p className="mt-2 text-sm text-white/50">{t('bill.empty_cart')}</p>}
+                <div className="min-w-0 rounded-2xl bg-midnight-card p-4">
+                  <h2 className="flex items-center gap-2 font-bold"><Icon name="receipt" size={18} className="text-lime" />{t('bill.order')}</h2>
+                  {lines.length === 0 && <EmptyState icon="receipt" vector="EmptyOrders" title={t('bill.empty_cart')} />}
                   {lines.map((l) => (
                     <div key={l.id} className="mt-3 flex items-center gap-2 text-sm">
                       <span className="min-w-0 flex-1">{fmtNum(l.qty)} × {l.name}</span>
-                      <button onClick={() => dec(l)} aria-label={t('bill.dec_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold">−</button>
-                      <button onClick={() => add(l)} aria-label={t('bill.inc_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold">+</button>
+                      <button onClick={() => dec(l)} aria-label={t('bill.dec_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold"><Icon name="minus" size={14} /></button>
+                      <button onClick={() => add(l)} aria-label={t('bill.inc_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold"><Icon name="plus" size={14} /></button>
                       <span className="tnum w-16 shrink-0 text-right">{fmtRs(Number(l.price) * l.qty)}</span>
-                      <button onClick={() => removeLine(l)} aria-label={t('common.remove')} className="shrink-0 text-white/50 hover:text-bad">✕</button>
+                      <button onClick={() => removeLine(l)} aria-label={t('common.remove')} className="shrink-0 text-white/50 hover:text-bad"><Icon name="x" size={14} /></button>
                     </div>
                   ))}
 
@@ -486,6 +512,11 @@ export default function Billing() {
                     <label className="block text-xs font-semibold text-white/60">{t('bill.waiter')}
                       <input value={waiter} onChange={(e) => setWaiter(e.target.value)} placeholder={t('bill.waiter_placeholder')} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
                     </label>
+                    {orderType === 'delivery' && (
+                      <label className="block text-xs font-semibold text-white/60">{t('bill.delivery_boy')}
+                        <input value={deliveryBoy} onChange={(e) => setDeliveryBoy(e.target.value)} placeholder={t('bill.delivery_boy_ph')} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
+                      </label>
+                    )}
                     <label className="block text-xs font-semibold text-white/60">{t('bill.payment_method')}
                       <select value={method} onChange={(e) => setMethod(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
                         {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
@@ -514,7 +545,8 @@ export default function Billing() {
                     <span className="tnum text-lime">{fmtRs(clientTotal)}</span>
                   </div>
                   <p className="mt-1 text-xs text-white/40">{t('bill.estimate_note')}</p>
-                  <button onClick={checkout} disabled={busy || lines.length === 0} className="mt-4 w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">
+                  <button onClick={checkout} disabled={busy || lines.length === 0} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">
+                    <Icon name="cart" size={18} />
                     {busy ? t('bill.placing') : t('bill.complete_payment', { method: methodLabel(method) })}
                   </button>
                   {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
@@ -528,12 +560,12 @@ export default function Billing() {
                 from the UI at all. */}
             <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-display text-xl font-extrabold">{t('bill.orders')}</h2>
-                <button onClick={refreshOrders} className="ml-auto rounded-full border border-white/20 px-4 py-1.5 text-sm font-semibold">{t('common.refresh')}</button>
+                <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="receipt" size={20} className="text-lime" />{t('bill.orders')}</h2>
+                <button onClick={refreshOrders} className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-1.5 text-sm font-semibold"><Icon name="refresh" size={14} />{t('common.refresh')}</button>
               </div>
               {ordersMsg && <p className="mt-3 text-sm text-white/70">{ordersMsg}</p>}
               {orders.length === 0 ? (
-                <p className="mt-4 text-sm text-white/50">{t('bill.no_orders')}</p>
+                <EmptyState icon="receipt" vector="EmptyOrders" title={t('bill.no_orders')} />
               ) : (
                 <div className="mt-4 space-y-3">
                   {orders.map((o) => {
@@ -556,11 +588,12 @@ export default function Billing() {
                         {o.status !== 'voided' && (
                           <div className="mt-3 flex flex-wrap gap-2">
                             {balance > 0 && (
-                              <button onClick={() => (settleId === o.id ? setSettleId(null) : openSettle(o))} disabled={settleBusy} className="rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
+                              <button onClick={() => (settleId === o.id ? setSettleId(null) : openSettle(o))} disabled={settleBusy} className="inline-flex items-center gap-1.5 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
+                                <Icon name={settleId === o.id ? 'x' : 'check'} size={14} />
                                 {settleId === o.id ? t('common.cancel') : t('bill.settle_balance')}
                               </button>
                             )}
-                            <button onClick={() => voidOrderRow(o.id)} disabled={settleBusy} className="rounded-full border border-bad/60 px-4 py-2 text-sm font-semibold text-bad disabled:opacity-50">{t('bill.void')}</button>
+                            <button onClick={() => setVoidTarget(o.id)} disabled={settleBusy} className="inline-flex items-center gap-1.5 rounded-full border border-bad/60 px-4 py-2 text-sm font-semibold text-bad disabled:opacity-50"><Icon name="trash" size={14} />{t('bill.void')}</button>
                           </div>
                         )}
                         {settleId === o.id && (
@@ -589,7 +622,8 @@ export default function Billing() {
                                 </select>
                               </label>
                             )}
-                            <button onClick={() => settleOrderRow(o)} disabled={settleBusy} className="rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
+                            <button onClick={() => settleOrderRow(o)} disabled={settleBusy} className="inline-flex items-center gap-1.5 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
+                              <Icon name="check" size={14} />
                               {settleBusy ? t('common.saving') : t('bill.record_payment')}
                             </button>
                           </div>
@@ -599,11 +633,22 @@ export default function Billing() {
                   })}
                 </div>
               )}
+              <ConfirmModal
+                open={!!voidTarget && voidTarget !== 'receipt'}
+                title={t('ui.confirm_void_title')}
+                body={t('ui.confirm_void_body', { no: (orders.find((o) => o.id === voidTarget) || {}).order_no || '' })}
+                confirmLabel={t('ui.confirm_void')}
+                cancelLabel={t('common.cancel')}
+                danger
+                busy={settleBusy}
+                onConfirm={() => voidOrderRow(voidTarget)}
+                onCancel={() => setVoidTarget(null)}
+              />
             </div>
           </>
         )}
         <p className="mt-6">
-          <a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a>
+          <a href="#/pos" className="inline-flex items-center gap-1.5 text-lime"><Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}</a>
         </p>
       </div>
     </div>

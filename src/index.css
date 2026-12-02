@@ -19,6 +19,16 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Manrope", "Inter", ui-sans-serif, system-ui, sans-serif;
   --ease-pos: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion tokens — single source of truth for ALL animation timings.
+     Components use these vars (never hardcoded durations) so a style
+     change is a one-place edit here. */
+  --motion-fast: 150ms;
+  --motion-normal: 200ms;
+  --motion-slow: 250ms;
+  /* Pulso motion pass (2026-12-02): longer, deliberate timings for chart
+     and panel motion — still token-driven, still no bounce/spin/flash. */
+  --motion-bar: 500ms;
+  --motion-draw: 700ms;
   --animate-fade-up: fade-up 0.6s var(--ease-pos) both;
   --animate-drift-slow: drift 18s ease-in-out infinite alternate;
   --animate-drift-slower: drift 26s ease-in-out infinite alternate-reverse;
@@ -42,8 +52,76 @@
   40%, 80% { transform: translateX(8px); }
 }
 
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.97) translateY(12px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(100%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Pulso chart/entrance keyframes — dash values live ONLY in the
+   keyframes (never as a base style) so reduced-motion still shows the
+   finished chart/bar instead of an empty one. */
+@keyframes bar-grow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes bar-grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes line-draw {
+  from { stroke-dasharray: 1; stroke-dashoffset: 1; }
+  to { stroke-dasharray: 1; stroke-dashoffset: 0; }
+}
+
+@keyframes tooltip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes live-ping {
+  0% { transform: scale(1); opacity: 0.7; }
+  80%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up, .animate-drift-slow, .animate-drift-slower, .animate-shake { animation: none !important; }
+  .animate-fade-up, .animate-drift-slow, .animate-drift-slower, .animate-shake,
+  .anim-page, .anim-stagger > *, .anim-modal, .anim-drawer, .anim-overlay,
+  .anim-slide-up, .anim-pulse-soft, .skeleton,
+  .anim-enter, .anim-bar-grow, .anim-bar-grow-x, .anim-line-draw,
+  .anim-area-fade, .anim-tooltip, .live-dot, .live-dot::after {
+    animation: none !important;
+  }
+  .btn-press, .card-lift, .icon-btn, .btn-primary, .btn-ghost, .btn-danger,
+  .nav-link, .tab-pill, .pill-thumb {
+    transition: none !important;
+  }
 }
 
 html {
@@ -59,6 +137,232 @@ html {
 .kot-dark {
   background: var(--color-midnight);
   color: #fff;
+}
+
+/* ------------------------------------------------------------------ */
+/* Design system — motion + shared surfaces/buttons (STYLE HOLD,      */
+/* 2026-12-02 ~20:44 PKT: the client is sending a reference video;    */
+/* the final visual style lands HERE, in this one section, so every    */
+/* component restyles from a single edit. Components use these         */
+/* classes/tokens only — no hardcoded timings or button looks.)        */
+/* ------------------------------------------------------------------ */
+
+/* Motion classes (all timings via --motion-* / --ease-pos tokens). */
+.anim-page {
+  animation: fade-up 0.35s var(--ease-pos) both;
+}
+
+.anim-stagger > * {
+  animation: fade-up var(--motion-normal) var(--ease-pos) both;
+}
+.anim-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.anim-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.anim-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.anim-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.anim-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.anim-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.anim-stagger > *:nth-child(7) { animation-delay: 240ms; }
+.anim-stagger > *:nth-child(8) { animation-delay: 280ms; }
+.anim-stagger > *:nth-child(9) { animation-delay: 320ms; }
+.anim-stagger > *:nth-child(10) { animation-delay: 360ms; }
+
+.anim-modal {
+  animation: pop-in var(--motion-normal) var(--ease-pos) both;
+}
+
+.anim-drawer {
+  animation: slide-in-right var(--motion-normal) var(--ease-pos) both;
+}
+
+.anim-overlay {
+  animation: fade-in var(--motion-fast) ease both;
+  background: rgb(0 0 0 / 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.anim-slide-up {
+  animation: slide-up var(--motion-slow) var(--ease-pos) both;
+}
+
+.anim-pulse-soft {
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+/* Press / lift micro-interactions. */
+.btn-press {
+  transition: transform var(--motion-fast) var(--ease-pos);
+}
+.btn-press:active {
+  transform: scale(0.97);
+}
+
+.card-lift {
+  transition: transform var(--motion-normal) var(--ease-pos),
+    box-shadow var(--motion-normal) var(--ease-pos);
+}
+.card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+}
+
+/* Loading skeleton bar (shimmer gradient). */
+.skeleton {
+  border-radius: 0.5rem;
+  background: linear-gradient(
+    90deg,
+    var(--color-midnight-soft) 25%,
+    var(--color-midnight-card) 50%,
+    var(--color-midnight-soft) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+
+/* Icon button (close buttons, toolbar icons). */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  width: 2.25rem;
+  flex-shrink: 0;
+  border-radius: 0.75rem;
+  color: rgb(255 255 255 / 0.7);
+  transition: background-color var(--motion-fast) var(--ease-pos),
+    color var(--motion-fast) var(--ease-pos);
+}
+.icon-btn:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}
+
+/* Shared surfaces + buttons — the ONE place button/surface looks live. */
+.card {
+  border-radius: 1rem;
+  background: var(--color-midnight-card);
+  border: 1px solid rgb(255 255 255 / 0.06);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: 9999px;
+  background: var(--color-lime);
+  color: var(--color-ink);
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  transition: background-color var(--motion-fast) var(--ease-pos),
+    transform var(--motion-fast) var(--ease-pos);
+}
+.btn-primary:hover {
+  background: var(--color-lime-dark);
+}
+.btn-primary:active {
+  transform: scale(0.97);
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.15);
+  background: transparent;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  transition: background-color var(--motion-fast) var(--ease-pos),
+    transform var(--motion-fast) var(--ease-pos);
+}
+.btn-ghost:hover {
+  background: rgb(255 255 255 / 0.05);
+}
+.btn-ghost:active {
+  transform: scale(0.97);
+}
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: 9999px;
+  background: var(--color-bad);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  transition: background-color var(--motion-fast) var(--ease-pos),
+    transform var(--motion-fast) var(--ease-pos);
+}
+.btn-danger:hover {
+  background: #dc2626;
+}
+.btn-danger:active {
+  transform: scale(0.97);
+}
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Soft radial lime glow behind an EmptyState icon chip. */
+.empty-glow {
+  position: relative;
+}
+.empty-glow::after {
+  content: "";
+  position: absolute;
+  inset: -26px;
+  z-index: -1;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgb(198 241 53 / 0.18), transparent 70%);
+}
+
+/* Focus-visible rings (2px lime) for interactive elements. */
+:is(button, a, input, select, textarea, [role="button"]):focus-visible {
+  outline: 2px solid var(--color-lime);
+  outline-offset: 2px;
+}
+
+/* Thin subtle scrollbar for horizontal navs. */
+.nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.2) transparent;
+}
+.nav-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+.nav-scroll::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.2);
+  border-radius: 9999px;
+}
+.nav-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Text selection in lime. */
+::selection {
+  background: var(--color-lime);
+  color: var(--color-ink);
 }
 
 /* Receipt printing — only the receipt (#print-area) prints, in black on
@@ -98,3 +402,222 @@ html {
     display: none !important;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Pulso motion pass (2026-12-02) — motion language copied from the   */
+/* "Dashboard Pulso" reference video: count-up numbers (JS, see        */
+/* components/CountUp.jsx), bars growing in, lines drawing themselves, */
+/* pill toggles sliding, live pulse dots, staggered card entrances.    */
+/* Brand stays midnight + lime; every timing goes through the          */
+/* --motion-* / --ease-pos tokens above. CSS-first, no libraries.      */
+/* ------------------------------------------------------------------ */
+
+/* Single-element entrance (auth screens, staggered via inline delay). */
+.anim-enter {
+  animation: fade-up var(--motion-normal) var(--ease-pos) both;
+}
+
+/* Vertical bar growing from the bottom (Pulso chart bars). */
+.anim-bar-grow {
+  transform-origin: bottom;
+  animation: bar-grow var(--motion-bar) var(--ease-pos) both;
+}
+
+/* Horizontal bar growing from the left (breakdown rows: value-proportional). */
+.anim-bar-grow-x {
+  transform-origin: left;
+  animation: bar-grow-x var(--motion-bar) var(--ease-pos) both;
+}
+
+/* SVG line drawing itself in (Sparkline / line charts). Requires
+   pathLength="1" on the path so the 0→1 dashoffset maps to its length. */
+.anim-line-draw {
+  animation: line-draw var(--motion-draw) var(--ease-pos) both;
+}
+
+/* Soft area fill under a drawn line — fades in as the line draws. */
+.anim-area-fade {
+  animation: fade-in var(--motion-draw) ease both;
+}
+
+/* Chart hover tooltip. */
+.anim-tooltip {
+  animation: tooltip-in var(--motion-fast) var(--ease-pos) both;
+}
+
+/* Live pulse dot — solid lime core + expanding ring (real "live" state
+   only; never a fake ticking clock). */
+.live-dot {
+  position: relative;
+  display: inline-block;
+  height: 0.5rem;
+  width: 0.5rem;
+  border-radius: 9999px;
+  background: var(--color-lime);
+}
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--color-lime);
+  animation: live-ping 1.6s var(--ease-pos) infinite;
+}
+
+/* PosNav links — active pill cross-fades, icon lifts on hover. */
+.nav-link {
+  transition: background-color var(--motion-fast) var(--ease-pos),
+    color var(--motion-fast) var(--ease-pos),
+    border-color var(--motion-fast) var(--ease-pos),
+    transform var(--motion-fast) var(--ease-pos);
+}
+.nav-link:hover {
+  transform: translateY(-1px);
+}
+.nav-link svg {
+  transition: transform var(--motion-fast) var(--ease-pos);
+}
+.nav-link:hover svg {
+  transform: translateY(-1px) scale(1.08);
+}
+
+/* Accounts tab pills — same slide/hover language as the nav. */
+.tab-pill {
+  transition: background-color var(--motion-fast) var(--ease-pos),
+    color var(--motion-fast) var(--ease-pos),
+    border-color var(--motion-fast) var(--ease-pos),
+    transform var(--motion-fast) var(--ease-pos);
+}
+.tab-pill:hover {
+  transform: translateY(-1px);
+}
+
+/* Pill toggle sliding thumb (Reports chart series switch). */
+.pill-thumb {
+  transition: transform var(--motion-normal) var(--ease-pos);
+}
+
+/* ------------------------------------------------------------------ */
+/* Light theme + dark-mode circle wipe (2026-12-02) — Inventory       */
+/* Management Dashboard reference video (@code_and_chic): the theme    */
+/* switch is a circle expanding from the pressed button (View          */
+/* Transitions API, 620ms, cubic-bezier(.45,.05,.3,1) — see            */
+/* lib/theme.js toggleThemeWithWipe). Brand stays midnight + lime:     */
+/* the light theme only remaps the dark surfaces / white text to       */
+/* paper / ink. CSS-only: .theme-light on <html> flips the Tailwind   */
+/* v4 utilities below — these rules are unlayered, so they beat the    */
+/* utility layer without touching any page JSX.                        */
+/* Scoped OUT: KOT stays dark always (.kot-dark restore at the end);   */
+/* the admin panel is already light (its emerald/stone buttons keep    */
+/* white text via the restore rules); the customer ordering web uses   */
+/* .ow-* classes only and is untouched. Lime accents and ink-on-lime  */
+/* stay exactly as they are.                                           */
+/* ------------------------------------------------------------------ */
+
+/* View Transitions: kill the default cross-fade so the JS clip-path
+   wipe is the only motion during a theme switch. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* --- Surfaces ------------------------------------------------------ */
+.theme-light .bg-midnight { background-color: #f7f7f5; }
+/* Opacity variant used by the sticky header + mobile bottom nav
+   (App.jsx) — without this the header stayed dark while its text
+   flipped to ink, making the business name + nav unreadable. */
+.theme-light .bg-midnight\/95 { background-color: rgb(247 247 245 / 0.95); }
+.theme-light .bg-midnight-soft { background-color: #ececea; }
+.theme-light .bg-midnight-card {
+  background-color: #ffffff;
+  box-shadow: 0 8px 30px rgb(20 22 26 / 0.08);
+}
+
+/* --- Text ---------------------------------------------------------- */
+/* Lime body text would wash out on paper, so key numbers / status
+   text drop to a darker lime-green (lime-700) that still reads lime. */
+.theme-light .text-white { color: #14161a; }
+.theme-light .text-white\/20 { color: rgb(20 22 26 / 0.2); }
+.theme-light .text-white\/30 { color: rgb(20 22 26 / 0.3); }
+.theme-light .text-white\/40 { color: rgb(20 22 26 / 0.4); }
+.theme-light .text-white\/50 { color: rgb(20 22 26 / 0.55); }
+.theme-light .text-white\/60 { color: rgb(20 22 26 / 0.65); }
+.theme-light .text-white\/70 { color: rgb(20 22 26 / 0.72); }
+.theme-light .text-white\/80 { color: rgb(20 22 26 / 0.82); }
+.theme-light .text-lime { color: #4d7c0f; }
+
+/* --- Borders ------------------------------------------------------- */
+.theme-light .border-white\/5 { border-color: rgb(20 22 26 / 0.05); }
+.theme-light .border-white\/10 { border-color: rgb(20 22 26 / 0.1); }
+.theme-light .border-white\/20 { border-color: rgb(20 22 26 / 0.2); }
+.theme-light .border-white\/30 { border-color: rgb(20 22 26 / 0.3); }
+
+/* --- White-tint fills ---------------------------------------------- */
+.theme-light .bg-white\/5 { background-color: rgb(20 22 26 / 0.05); }
+.theme-light .bg-white\/10 { background-color: rgb(20 22 26 / 0.08); }
+.theme-light .bg-white\/15 { background-color: rgb(20 22 26 / 0.12); }
+.theme-light .bg-white\/40 { background-color: rgb(20 22 26 / 0.4); }
+.theme-light .bg-white\/\[0\.04\] { background-color: rgb(20 22 26 / 0.04); }
+.theme-light .bg-white\/\[0\.06\] { background-color: rgb(20 22 26 / 0.05); }
+
+/* --- Placeholders, focus + hover variants -------------------------- */
+.theme-light .placeholder\:text-white\/20::placeholder { color: rgb(20 22 26 / 0.25); }
+.theme-light .placeholder\:text-white\/30::placeholder { color: rgb(20 22 26 / 0.35); }
+.theme-light .placeholder\:text-white\/40::placeholder { color: rgb(20 22 26 / 0.45); }
+.theme-light .focus\:bg-white\/\[0\.07\]:focus { background-color: rgb(20 22 26 / 0.05); }
+.theme-light .hover\:text-white:hover { color: #14161a; }
+
+/* Heavy black shadows (glass cards) soften on paper. */
+.theme-light .shadow-black\/50 { --tw-shadow-color: rgb(20 22 26 / 0.16); }
+
+/* --- Shared design-system classes (index.css, above) --------------- */
+.theme-light .card {
+  background: #ffffff;
+  border-color: rgb(20 22 26 / 0.08);
+  box-shadow: 0 8px 30px rgb(20 22 26 / 0.08);
+}
+.theme-light .btn-ghost {
+  border-color: rgb(20 22 26 / 0.2);
+  color: #14161a;
+}
+.theme-light .btn-ghost:hover { background: rgb(20 22 26 / 0.05); }
+.theme-light .icon-btn { color: rgb(20 22 26 / 0.7); }
+.theme-light .icon-btn:hover {
+  background: rgb(20 22 26 / 0.08);
+  color: #14161a;
+}
+.theme-light .skeleton {
+  background: linear-gradient(90deg, #ececea 25%, #ffffff 50%, #ececea 75%);
+}
+.theme-light .card-lift:hover { box-shadow: 0 12px 32px rgb(20 22 26 / 0.14); }
+.theme-light .nav-scroll { scrollbar-color: rgb(20 22 26 / 0.25) transparent; }
+.theme-light .nav-scroll::-webkit-scrollbar-thumb { background: rgb(20 22 26 / 0.25); }
+
+/* --- KOT stays dark ALWAYS ----------------------------------------- */
+/* Every light override above is undone inside .kot-dark, so the
+   kitchen board keeps its midnight background and white text even
+   while the rest of the POS is light. */
+.theme-light .kot-dark {
+  background: var(--color-midnight);
+  color: #fff;
+}
+.theme-light .kot-dark .bg-midnight { background-color: var(--color-midnight); }
+.theme-light .kot-dark .bg-white\/5 { background-color: rgb(255 255 255 / 0.05); }
+.theme-light .kot-dark .border-white\/10 { border-color: rgb(255 255 255 / 0.1); }
+.theme-light .kot-dark .text-white\/40 { color: rgb(255 255 255 / 0.4); }
+.theme-light .kot-dark .text-white\/50 { color: rgb(255 255 255 / 0.5); }
+.theme-light .kot-dark .text-white\/60 { color: rgb(255 255 255 / 0.6); }
+.theme-light .kot-dark .text-white\/70 { color: rgb(255 255 255 / 0.7); }
+.theme-light .kot-dark .text-white\/80 { color: rgb(255 255 255 / 0.8); }
+
+/* --- Admin panel: already light, keep its white-on-colour text ------ */
+/* The master panel uses emerald / rose / stone-900 buttons with white
+   text — the global .text-white override must not touch those, and the
+   white-tint chips inside the emerald hero stay white. */
+.theme-light .bg-emerald-600.text-white,
+.theme-light .bg-rose-600.text-white,
+.theme-light .bg-stone-900.text-white { color: #fff; }
+.theme-light .bg-emerald-600 .text-white { color: #fff; }
+.theme-light .bg-emerald-600 .bg-white\/10 { background-color: rgb(255 255 255 / 0.1); }
+.theme-light .bg-emerald-600 .bg-white\/15 { background-color: rgb(255 255 255 / 0.15); }

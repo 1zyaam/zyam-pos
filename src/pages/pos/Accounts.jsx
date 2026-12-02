@@ -4,6 +4,7 @@ import { useBusiness, fmtRs } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import { postJournalEntry, seedChartOfAccounts } from '../../lib/api'
 import PosNav from '../../components/PosNav'
+import PageHeader from '../../components/PageHeader'
 import { TYPES, todayStr, firstOfMonthStr, nextCode, EMPTY_LINE } from './accounts/shared'
 
 // Accounts — Pakistani chart of accounts, double-entry journal, trial
@@ -31,6 +32,10 @@ export default function Accounts() {
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  // True only while the effect-driven load is in flight — the tab
+  // content shows skeletons instead of flashing the tabs' empty states.
+  // (busy also covers mutations, so it cannot serve this role.)
+  const [listLoading, setListLoading] = useState(true)
 
   // Add-account form
   const [newName, setNewName] = useState('')
@@ -52,7 +57,14 @@ export default function Accounts() {
   const [plFrom, setPlFrom] = useState(firstOfMonthStr())
   const [plTo, setPlTo] = useState(todayStr())
 
-  async function load() {
+  // Stale-data guard (Pass 2): the effect-driven load is cancelled when
+  // the business switches mid-fetch, so a late response for the old
+  // business can never overwrite the new business's accounts, entries,
+  // lines or udhaar total. Every awaited step is checked — accounts,
+  // entries, each 200-row lines chunk, and the ledger. Manual reloads
+  // (seed / add / rename / journal save) pass no predicate — they always
+  // fetch for the business that is current when they run.
+  async function load(isCancelled = () => false) {
     if (!business?.id || pinSession) return
     setBusy(true)
     setErr('')
@@ -61,6 +73,7 @@ export default function Accounts() {
         .select('id, business_id, code, name, type, parent_id, is_system, is_active, created_at')
         .eq('business_id', business.id).order('code')
       if (aerr) throw aerr
+      if (isCancelled()) return
       setAccounts(accs || [])
 
       const { data: ents, error: eerr } = await supabase.from('journal_entries')
@@ -68,6 +81,7 @@ export default function Accounts() {
         .eq('business_id', business.id)
         .order('entry_date', { ascending: false }).order('entry_no', { ascending: false })
       if (eerr) throw eerr
+      if (isCancelled()) return
       setEntries(ents || [])
 
       const ids = (ents || []).map((e) => e.id)
@@ -77,6 +91,7 @@ export default function Accounts() {
         const { data: ls, error: lerr } = await supabase.from('journal_lines')
           .select('id, entry_id, account_id, debit, credit').in('entry_id', chunk)
         if (lerr) throw lerr
+        if (isCancelled()) return
         allLines = allLines.concat(ls || [])
       }
       setLines(allLines)
@@ -85,17 +100,22 @@ export default function Accounts() {
       const { data: led, error: lderr } = await supabase.from('customer_ledger')
         .select('kind, amount').eq('business_id', business.id)
       if (lderr) throw lderr
+      if (isCancelled()) return
       setUdhaarTotal((led || []).reduce(
         (s, r) => s + (r.kind === 'debit' ? Number(r.amount || 0) : -Number(r.amount || 0)), 0))
     } catch (e) {
-      setErr(e.message || t('acc.load_failed'))
+      if (!isCancelled()) setErr(e.message || t('acc.load_failed'))
     } finally {
-      setBusy(false)
+      if (!isCancelled()) setBusy(false)
     }
   }
 
   useEffect(() => {
-    load()
+    if (!business?.id || pinSession) { setListLoading(false); return }
+    let cancelled = false
+    setListLoading(true)
+    load(() => cancelled).finally(() => { if (!cancelled) setListLoading(false) })
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business?.id, pinSession])
 
@@ -290,8 +310,7 @@ export default function Accounts() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('nav.accounts')}</h1>
-        <p className="mt-1 text-white/60">{t('acc.subtitle')}</p>
+        <PageHeader icon="wallet" title={t('nav.accounts')} subtitle={t('acc.subtitle')} />
         {loading ? (
           <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
@@ -306,7 +325,7 @@ export default function Accounts() {
             <div className="mt-6 flex flex-wrap gap-2">
               {tabs.map((tb) => (
                 <button key={tb.key} onClick={() => setTab(tb.key)}
-                  className={tab === tb.key ? 'rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink' : 'rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 hover:border-lime/50'}>
+                  className={tab === tb.key ? 'tab-pill rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink' : 'tab-pill rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 hover:border-lime/50'}>
                   {tb.label}
                 </button>
               ))}
@@ -314,7 +333,15 @@ export default function Accounts() {
             {err && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
             {msg && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{msg}</p>}
 
-            <Suspense fallback={<p className="mt-6 text-white/60">{t('common.loading')}</p>}>
+            {listLoading ? (
+              <div className="mt-6 space-y-3 rounded-2xl bg-midnight-card p-4" aria-hidden>
+                <div className="skeleton h-5 w-1/3" />
+                <div className="skeleton h-4 w-2/3" />
+                <div className="skeleton h-4 w-1/2" />
+                <div className="skeleton h-4 w-3/5" />
+              </div>
+            ) : (
+              <Suspense fallback={<p className="mt-6 text-white/60">{t('common.loading')}</p>}>
               {tab === 'chart' && (
                 <ChartTab
                   accounts={accounts} netByAccount={netByAccount} udhaarTotal={udhaarTotal}
@@ -342,7 +369,8 @@ export default function Accounts() {
               {tab === 'pl' && (
                 <PlTab pl={pl} plFrom={plFrom} setPlFrom={setPlFrom} plTo={plTo} setPlTo={setPlTo} />
               )}
-            </Suspense>
+              </Suspense>
+            )}
           </>
         )}
         <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>

@@ -6,6 +6,7 @@ const Signup = lazy(() => import('./pages/Signup.jsx'))
 const Login = lazy(() => import('./pages/Login.jsx'))
 const PinLogin = lazy(() => import('./pages/PinLogin.jsx'))
 import { isBackendConfigured } from './lib/supabase'
+import { applyTheme, getTheme } from './lib/theme'
 
 // LOAD PERFORMANCE (2026-12-02): the whole app used to ship as ONE 676 KB
 // JS bundle, so first paint waited for every POS/school/admin page to
@@ -16,11 +17,13 @@ import { isBackendConfigured } from './lib/supabase'
 // opens. Vendor code (React, Supabase) ships in separate parallel chunks
 // (see vite.config.js manualChunks) — no single large bundle remains.
 // Zyam POS — hash routing: / = landing, #/signup, #/login, #/pin/<slug>,
-// #/s/<slug> (public school website), #/apply/<slug> (public admission),
+// #/s/<slug> (public school website), #/order/<slug> (public customer
+// ordering web), #/apply/<slug> (public admission),
 // #/pos (+ /billing /tables /kot /inventory /customers /staff /deals
-// /reports /accounts /settings /students /fees /teachers), #admin.
+// /reports /orders /accounts /settings /students /fees /teachers), #admin.
 // Admin opens ONLY via #admin (no button anywhere — Zyam's rule).
 const SchoolSite = lazy(() => import('./pages/SchoolSite.jsx'))
+const OrderWeb = lazy(() => import('./pages/OrderWeb.jsx'))
 const AdmissionForm = lazy(() => import('./pages/AdmissionForm.jsx'))
 const Dashboard = lazy(() => import('./pages/pos/Dashboard.jsx'))
 const Billing = lazy(() => import('./pages/pos/Billing.jsx'))
@@ -31,6 +34,7 @@ const Customers = lazy(() => import('./pages/pos/Customers.jsx'))
 const Staff = lazy(() => import('./pages/pos/Staff.jsx'))
 const Deals = lazy(() => import('./pages/pos/Deals.jsx'))
 const Reports = lazy(() => import('./pages/pos/Reports.jsx'))
+const Orders = lazy(() => import('./pages/pos/Orders.jsx'))
 const Accounts = lazy(() => import('./pages/pos/Accounts.jsx'))
 const Settings = lazy(() => import('./pages/pos/Settings.jsx'))
 const Students = lazy(() => import('./pages/school/Students.jsx'))
@@ -45,6 +49,7 @@ function route() {
   if (hash.startsWith('#/login')) return 'login'
   if (hash.startsWith('#/pin/')) return 'pin'
   if (hash.startsWith('#/s/')) return 'school-site'
+  if (hash.startsWith('#/order/')) return 'order-web'
   if (hash.startsWith('#/apply/')) return 'apply'
   if (hash.startsWith('#/pos/billing')) return 'billing'
   if (hash.startsWith('#/pos/tables')) return 'tables'
@@ -54,6 +59,7 @@ function route() {
   if (hash.startsWith('#/pos/staff')) return 'staff'
   if (hash.startsWith('#/pos/deals')) return 'deals'
   if (hash.startsWith('#/pos/reports')) return 'reports'
+  if (hash.startsWith('#/pos/orders')) return 'orders'
   if (hash.startsWith('#/pos/accounts')) return 'accounts'
   if (hash.startsWith('#/pos/settings')) return 'settings'
   if (hash.startsWith('#/pos/students')) return 'students'
@@ -116,6 +122,10 @@ export default function App() {
   const [page, setPage] = useState(route())
 
   useEffect(() => {
+    // Theme (2026-12-02): apply the stored choice (localStorage, default
+    // dark) on mount so first paint already matches. The business's saved
+    // settings.theme wins over this when Settings loads (see Settings.jsx).
+    applyTheme(getTheme())
     const onHash = () => setPage(route())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -132,10 +142,14 @@ export default function App() {
       {page === 'landing' && <Landing />}
       <ErrorBoundary>
         <Suspense fallback={<Loading />}>
+          {/* key remounts the wrapper on every route change so the page-enter
+              animation replays consistently on every navigation. */}
+          <div key={page} className="anim-page">
           {page === 'signup' && <Signup />}
           {page === 'login' && <Login />}
           {page === 'pin' && <PinLogin />}
           {page === 'school-site' && <SchoolSite />}
+          {page === 'order-web' && <OrderWeb />}
           {page === 'apply' && <AdmissionForm />}
           {page === 'pos' && <Dashboard />}
           {page === 'billing' && <Billing />}
@@ -146,12 +160,14 @@ export default function App() {
           {page === 'staff' && <Staff />}
           {page === 'deals' && <Deals />}
           {page === 'reports' && <Reports />}
+          {page === 'orders' && <Orders />}
           {page === 'accounts' && <Accounts />}
           {page === 'settings' && <Settings />}
           {page === 'students' && <Students />}
           {page === 'fees' && <Fees />}
           {page === 'teachers' && <Teachers />}
           {page === 'admin' && <Admin />}
+          </div>
         </Suspense>
       </ErrorBoundary>
     </div>

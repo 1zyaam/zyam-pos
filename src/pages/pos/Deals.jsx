@@ -3,6 +3,10 @@ import { supabase } from '../../lib/supabase'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
+import PageHeader from '../../components/PageHeader'
+import EmptyState from '../../components/EmptyState'
+import Drawer from '../../components/Drawer'
+import { Icon } from '../../components/icons'
 
 // Deals — list with active toggle + add-deal form.
 // Server rule: har order par sirf BEST single deal lagti hai — deals stack
@@ -26,12 +30,19 @@ export default function Deals() {
   const { t, fmtNum } = useLang()
   const [deals, setDeals] = useState([])
   const [products, setProducts] = useState([])
+  const [listLoading, setListLoading] = useState(true)
   const [form, setForm] = useState(EMPTY_FORM)
   const [comboProduct, setComboProduct] = useState('')
   const [comboQty, setComboQty] = useState(1)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  function openDrawer() {
+    setMsg('')
+    setDrawerOpen(true)
+  }
 
   // Day / kind codes → translated labels; fall back to the raw code/label
   // if the key is missing (never show a raw key).
@@ -59,8 +70,20 @@ export default function Deals() {
     if (d.kind === 'combo') return t('deals.bundle_value', { amount: fmtRs(d.value) })
     return t('deals.bogo_value')
   }
+  // Deal kind → icon name (same stroke set as the rest of the app).
+  function kindIcon(kind) {
+    if (kind === 'percent') return 'percent'
+    if (kind === 'rupees') return 'money'
+    if (kind === 'combo') return 'package'
+    return 'tag'
+  }
 
-  async function load(bizId) {
+  // Stale-data guard (Pass 2): the effect-driven load is cancelled when
+  // the business switches mid-fetch, so a late response for the old
+  // business can never overwrite the new business's deals. Manual
+  // reloads (after add-deal) pass no predicate — they always fetch for
+  // the business that is current when they run.
+  async function load(bizId, isCancelled = () => false) {
     const [{ data, error }, { data: prods }] = await Promise.all([
       supabase
         .from('deals').select('id, name, kind, value, product_id, combo_items, day_mask, start_time, end_time, channels, order_types, active')
@@ -68,14 +91,20 @@ export default function Deals() {
       supabase
         .from('products').select('id, name, price').eq('business_id', bizId).eq('active', true).order('name'),
     ])
+    if (isCancelled()) return
     if (error) throw error
     setDeals(data || [])
     setProducts(prods || [])
   }
 
   useEffect(() => {
-    if (!business?.id || pinSession) return
-    load(business.id).catch((e) => setErr(e.message || t('deals.load_failed')))
+    if (!business?.id || pinSession) { setListLoading(false); return }
+    let cancelled = false
+    setListLoading(true)
+    load(business.id, () => cancelled)
+      .catch((e) => { if (!cancelled) setErr(e.message || t('deals.load_failed')) })
+      .finally(() => { if (!cancelled) setListLoading(false) })
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business?.id, pinSession])
 
@@ -119,6 +148,7 @@ export default function Deals() {
       setComboProduct('')
       setComboQty(1)
       setMsg(t('deals.added'))
+      setDrawerOpen(false)
       await load(business.id)
     } catch (e2) {
       setMsg(t('deals.add_failed', { msg: e2.message }))
@@ -152,8 +182,14 @@ export default function Deals() {
     <div className="min-h-screen">
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('nav.deals')}</h1>
-        <p className="mt-1 text-white/60">{t('deals.subtitle')}</p>
+        <PageHeader
+          icon="tag"
+          title={t('nav.deals')}
+          subtitle={t('deals.subtitle')}
+          action={business && !pinSession ? (
+            <button type="button" onClick={openDrawer} className="btn-primary btn-press inline-flex items-center gap-1.5"><Icon name="plus" size={16} />{t('deals.add_button')}</button>
+          ) : null}
+        />
         {loading ? (
           <p className="mt-6 text-white/60">{t('common.loading')}</p>
         ) : !business ? (
@@ -166,12 +202,25 @@ export default function Deals() {
         ) : (
           <>
             {err && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{err}</p>}
-            <div className="mt-6 grid gap-6 lg:grid-cols-3">
-              <div className="space-y-3 lg:col-span-2">
-                {deals.length === 0 ? (
-                  <p className="text-sm text-white/50">{t('deals.no_deals')}</p>
+            <div className="mt-6">
+              <div className="anim-stagger space-y-3">
+                {listLoading ? (
+                  <div className="space-y-3" aria-hidden>
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="flex items-center gap-3 rounded-2xl bg-midnight-card p-4">
+                        <div className="skeleton h-10 w-10 shrink-0 rounded-xl" />
+                        <div className="flex-1 space-y-2">
+                          <div className="skeleton h-4 w-1/3" />
+                          <div className="skeleton h-3 w-1/2" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : deals.length === 0 ? (
+                  <EmptyState icon="tag" vector="EmptyGeneric" title={t('deals.no_deals')} actionLabel={t('deals.add_button')} onAction={openDrawer} />
                 ) : deals.map((d) => (
                   <div key={d.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-midnight-card p-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name={kindIcon(d.kind)} size={20} /></span>
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold">{d.name} {!d.active && <span className="text-xs text-white/40">({t('common.inactive')})</span>}</div>
                       <div className="mt-1 text-sm text-white/60">
@@ -187,15 +236,24 @@ export default function Deals() {
                         {Array.isArray(d.channels) ? ` · ${t('deals.channels', { list: d.channels.join(', ') })}` : ''}
                       </div>
                     </div>
-                    <button onClick={() => toggleActive(d)} className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold">
+                    <button onClick={() => toggleActive(d)} className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold">
+                      <Icon name={d.active ? 'x' : 'check'} size={14} />
                       {d.active ? t('deals.active_deactivate') : t('deals.inactive_activate')}
                     </button>
                   </div>
                 ))}
               </div>
-              <div className="h-fit rounded-2xl bg-midnight-card p-4">
-                <h2 className="font-bold">{t('deals.add_title')}</h2>
-                <form onSubmit={addDeal} className="mt-3 space-y-3">
+            </div>
+            <Drawer
+              open={drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              title={t('deals.add_title')}
+              closeLabel={t('common.close')}
+              footer={(
+                <button type="button" className="btn-ghost" onClick={() => setDrawerOpen(false)}>{t('common.cancel')}</button>
+              )}
+            >
+              <form onSubmit={addDeal} className="space-y-3">
                   <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('deals.name_ph')} className={inputCls} />
                   <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} className="w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
                     {KINDS.map((k) => <option key={k.value} value={k.value}>{kindSelectLabel(k)}</option>)}
@@ -217,7 +275,7 @@ export default function Deals() {
                           {form.combo_items.map((c) => (
                             <li key={c.product_id} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm">
                               <span>{fmtNum(c.qty)} × {productName(c.product_id)}</span>
-                              <button type="button" onClick={() => removeComboItem(c.product_id)} className="text-white/50 hover:text-bad">✕</button>
+                              <button type="button" onClick={() => removeComboItem(c.product_id)} className="text-white/50 hover:text-bad"><Icon name="x" size={14} /></button>
                             </li>
                           ))}
                         </ul>
@@ -228,7 +286,7 @@ export default function Deals() {
                           {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                         </select>
                         <input type="number" min="1" step="1" value={comboQty} onChange={(e) => setComboQty(e.target.value)} className="w-16 rounded-xl border border-white/10 bg-white/5 px-2 py-2 text-sm outline-none" aria-label={t('deals.quantity')} />
-                        <button type="button" onClick={addComboItem} className="shrink-0 rounded-full border border-white/20 px-3 py-2 text-sm font-semibold">{t('common.add')}</button>
+                        <button type="button" onClick={addComboItem} className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 px-3 py-2 text-sm font-semibold"><Icon name="plus" size={14} />{t('common.add')}</button>
                       </div>
                     </div>
                   )}
@@ -254,14 +312,13 @@ export default function Deals() {
                     <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} className="h-4 w-4 accent-lime" />
                     {t('common.active')}
                   </label>
-                  <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? t('deals.adding') : t('deals.add_button')}</button>
+                  <button disabled={busy} className="btn-press inline-flex w-full items-center justify-center gap-2 rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50"><Icon name="plus" size={18} />{busy ? t('deals.adding') : t('deals.add_button')}</button>
                   {msg && <p className="text-sm text-white/70">{msg}</p>}
                 </form>
-              </div>
-            </div>
+            </Drawer>
           </>
         )}
-        <p className="mt-6"><a href="#/pos" className="text-lime">← {t('common.back_to_dashboard')}</a></p>
+        <p className="mt-6"><a href="#/pos" className="inline-flex items-center gap-1.5 text-lime"><Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}</a></p>
       </div>
     </div>
   )

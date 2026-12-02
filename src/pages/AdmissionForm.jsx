@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getPublicSchoolSite, submitAdmissionBySlug } from '../lib/api'
 import { useLang } from '../lib/i18n'
+import { Icon } from '../components/icons'
 
 // PUBLIC online admission form — route #/apply/<slug>. No login.
 //
@@ -118,12 +119,17 @@ export default function AdmissionForm() {
   if (notFound) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-8">
-        <h1 className="font-display text-3xl font-extrabold">{t('site.not_found')}</h1>
+        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="alert" size={22} />
+          </span>
+          <span>{t('site.not_found')}</span>
+        </h1>
         <p className="mt-2 text-white/60">
           {t('apply.not_found_body')}
         </p>
-        <a href="#/" className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-          {t('site.back_home')}
+        <a href="#/" className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+          <Icon name="arrowLeft" size={16} />{t('site.back_home')}
         </a>
       </div>
     )
@@ -133,11 +139,15 @@ export default function AdmissionForm() {
     return (
       <div className="mx-auto max-w-2xl px-4 py-8">
         <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
+          <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+            <Icon name="checkCircle" size={28} />
+          </span>
           <h1 className="font-display text-3xl font-extrabold">{t('apply.done_title')}</h1>
           <p className="mt-2 text-white/70">
             {t('apply.done_body', { school: schoolName || t('apply.school_word') })}
           </p>
-          <a href={`#/s/${slug}`} className="mt-6 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">
+          <a href={`#/s/${slug}`} className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-lime px-5 py-3 font-bold text-ink">
+            <Icon name="arrowLeft" size={16} />
             {t('apply.back_site')}
           </a>
         </div>
@@ -147,7 +157,12 @@ export default function AdmissionForm() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="font-display text-3xl font-extrabold">{t('apply.title')}</h1>
+      <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
+          <Icon name="grad" size={22} />
+        </span>
+        <span>{t('apply.title')}</span>
+      </h1>
       <p className="mt-1 text-white/60">
         {schoolName ? t('apply.subtitle_school', { school: schoolName }) : t('apply.subtitle_plain')}
       </p>
@@ -161,14 +176,15 @@ export default function AdmissionForm() {
           <input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder={t('common.email')} className={inputCls} />
           <textarea value={form.address} onChange={(e) => set('address', e.target.value)} placeholder={t('common.address')} rows={3} className={inputCls} />
         </div>
-        <button disabled={submitting} className="mt-4 w-full rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
+        <button disabled={submitting} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-lime px-5 py-3 font-bold text-ink disabled:opacity-50">
+          <Icon name="check" size={18} />
           {submitting ? t('apply.submitting') : t('apply.submit')}
         </button>
         {msg && <p className="mt-3 text-sm text-white/80">{msg}</p>}
       </form>
 
-      <a href={`#/s/${slug}`} className="mt-6 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
-        {t('apply.back_site')}
+      <a href={`#/s/${slug}`} className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/20 px-5 py-3 font-semibold">
+        <Icon name="arrowLeft" size={16} />{t('apply.back_site')}
       </a>
     </div>
   )

@@ -9,29 +9,31 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { MODES } from '../lib/modes'
 import { useLang } from '../lib/i18n'
+import { Icon } from './icons'
 
 const POS_TABS = [
-  { key: 'dashboard', labelKey: 'nav.dashboard', href: '#/pos', feature: null },
-  { key: 'billing', labelKey: 'nav.billing', href: '#/pos/billing', feature: 'billing' },
-  { key: 'tables', labelKey: 'nav.tables', href: '#/pos/tables', feature: 'tables' },
-  { key: 'kot', labelKey: 'nav.kot', href: '#/pos/kot', feature: 'kot' },
-  { key: 'inventory', labelKey: 'nav.inventory', href: '#/pos/inventory', feature: 'inventory' },
-  { key: 'customers', labelKey: 'nav.customers', href: '#/pos/customers', feature: 'customers' },
-  { key: 'staff', labelKey: 'nav.staff', href: '#/pos/staff', feature: 'staff' },
-  { key: 'deals', labelKey: 'nav.deals', href: '#/pos/deals', feature: 'deals' },
-  { key: 'reports', labelKey: 'nav.reports', href: '#/pos/reports', feature: 'reports' },
-  { key: 'accounts', labelKey: 'nav.accounts', href: '#/pos/accounts', feature: 'accounts' },
-  { key: 'settings', labelKey: 'nav.settings', href: '#/pos/settings', feature: null },
+  { key: 'dashboard', labelKey: 'nav.dashboard', href: '#/pos', feature: null, icon: 'dashboard' },
+  { key: 'billing', labelKey: 'nav.billing', href: '#/pos/billing', feature: 'billing', icon: 'receipt' },
+  { key: 'orders', labelKey: 'nav.orders', href: '#/pos/orders', feature: 'billing', icon: 'layers' },
+  { key: 'tables', labelKey: 'nav.tables', href: '#/pos/tables', feature: 'tables', icon: 'table' },
+  { key: 'kot', labelKey: 'nav.kot', href: '#/pos/kot', feature: 'kot', icon: 'kot' },
+  { key: 'inventory', labelKey: 'nav.inventory', href: '#/pos/inventory', feature: 'inventory', icon: 'box' },
+  { key: 'customers', labelKey: 'nav.customers', href: '#/pos/customers', feature: 'customers', icon: 'users' },
+  { key: 'staff', labelKey: 'nav.staff', href: '#/pos/staff', feature: 'staff', icon: 'user' },
+  { key: 'deals', labelKey: 'nav.deals', href: '#/pos/deals', feature: 'deals', icon: 'tag' },
+  { key: 'reports', labelKey: 'nav.reports', href: '#/pos/reports', feature: 'reports', icon: 'chart' },
+  { key: 'accounts', labelKey: 'nav.accounts', href: '#/pos/accounts', feature: 'accounts', icon: 'wallet' },
+  { key: 'settings', labelKey: 'nav.settings', href: '#/pos/settings', feature: null, icon: 'gear' },
 ]
 
 const SCHOOL_TABS = [
-  { key: 'dashboard', labelKey: 'nav.dashboard', href: '#/pos', feature: null },
-  { key: 'students', labelKey: 'nav.students', href: '#/pos/students', feature: null },
-  { key: 'fees', labelKey: 'nav.fees', href: '#/pos/fees', feature: null },
-  { key: 'teachers', labelKey: 'nav.teachers', href: '#/pos/teachers', feature: null },
-  { key: 'reports', labelKey: 'nav.reports', href: '#/pos/reports', feature: 'reports' },
-  { key: 'accounts', labelKey: 'nav.accounts', href: '#/pos/accounts', feature: 'accounts' },
-  { key: 'settings', labelKey: 'nav.settings', href: '#/pos/settings', feature: null },
+  { key: 'dashboard', labelKey: 'nav.dashboard', href: '#/pos', feature: null, icon: 'dashboard' },
+  { key: 'students', labelKey: 'nav.students', href: '#/pos/students', feature: null, icon: 'grad' },
+  { key: 'fees', labelKey: 'nav.fees', href: '#/pos/fees', feature: null, icon: 'money' },
+  { key: 'teachers', labelKey: 'nav.teachers', href: '#/pos/teachers', feature: null, icon: 'chalk' },
+  { key: 'reports', labelKey: 'nav.reports', href: '#/pos/reports', feature: 'reports', icon: 'chart' },
+  { key: 'accounts', labelKey: 'nav.accounts', href: '#/pos/accounts', feature: 'accounts', icon: 'wallet' },
+  { key: 'settings', labelKey: 'nav.settings', href: '#/pos/settings', feature: null, icon: 'gear' },
 ]
 
 function isActive(hash, href) {
@@ -77,10 +79,12 @@ export default function PosNav({ business, businesses, onSwitchBusiness, pinSess
   // persisted by useBusiness; the default is the oldest business.
   const showSwitcher = !pinSession && Array.isArray(businesses) && businesses.length > 1
 
+  // Pulso motion polish: .nav-link cross-fades the active pill and lifts
+  // the icon on hover. Layout and tabs are unchanged.
   const linkCls = (href) =>
     isActive(hash, href)
-      ? 'shrink-0 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink'
-      : 'shrink-0 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 hover:border-lime/50'
+      ? 'nav-link flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink'
+      : 'nav-link flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 hover:border-lime/50'
 
   return (
     <>
@@ -108,13 +112,17 @@ export default function PosNav({ business, businesses, onSwitchBusiness, pinSess
               </select>
             </label>
           )}
-          <button onClick={logout} className="ml-auto rounded-full border border-white/20 px-4 py-2 text-sm font-semibold hover:border-lime/60">
+          <button onClick={logout} className="nav-link ml-auto flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold hover:border-lime/60">
+            <Icon name="logout" size={16} />
             {t('nav.logout')}
           </button>
         </div>
         <nav className="mx-auto hidden max-w-6xl gap-2 overflow-x-auto px-4 pb-3 md:flex">
           {tabs.map((tab) => (
-            <a key={tab.key} href={tab.href} className={linkCls(tab.href)}>{t(tab.labelKey)}</a>
+            <a key={tab.key} href={tab.href} className={linkCls(tab.href)}>
+              <Icon name={tab.icon} size={16} />
+              {t(tab.labelKey)}
+            </a>
           ))}
         </nav>
       </header>
@@ -122,7 +130,10 @@ export default function PosNav({ business, businesses, onSwitchBusiness, pinSess
       {/* Mobile bottom nav — same links, scrollable */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex gap-2 overflow-x-auto border-t border-white/10 bg-midnight/95 px-3 py-2 backdrop-blur md:hidden">
         {tabs.map((tab) => (
-          <a key={tab.key} href={tab.href} className={linkCls(tab.href)}>{t(tab.labelKey)}</a>
+          <a key={tab.key} href={tab.href} className={linkCls(tab.href)}>
+            <Icon name={tab.icon} size={16} />
+            {t(tab.labelKey)}
+          </a>
         ))}
       </nav>
       <div className="h-14 md:hidden" aria-hidden />
