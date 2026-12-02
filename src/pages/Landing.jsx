@@ -34,7 +34,7 @@ export default function Landing() {
           Complete point-of-sale for Pakistani businesses — billing, KOT, inventory,
           customers, staff, reports and your own website. {TRIAL_DAYS}-day free trial, no card.
         </p>
-        <div className="mt-8 flex justify-center gap-3">
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
           <a href="#/signup" className="rounded-full bg-lime px-6 py-3 font-bold text-ink">
             Start {TRIAL_DAYS}-day free trial
           </a>
@@ -45,13 +45,13 @@ export default function Landing() {
       </section>
 
       <section className="mx-auto max-w-6xl px-4 py-8">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-display text-2xl font-bold">19 business modes</h2>
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search a mode… e.g. pharmacy"
-            className="rounded-full bg-midnight-card px-4 py-2 text-sm outline-none placeholder:text-white/40"
+            className="w-full min-w-0 rounded-full bg-midnight-card px-4 py-2 text-sm outline-none placeholder:text-white/40 sm:w-auto"
           />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
