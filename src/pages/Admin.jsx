@@ -15,8 +15,10 @@ import {
 } from '../lib/api'
 import { isBackendConfigured } from '../lib/supabase'
 import { ConfirmModal } from '../components/Modal.jsx'
+import { Icon } from '../components/icons.jsx'
 import { TOKEN_KEY, NAV_ITEMS, isOnline, isSessionExpired, flagLabel } from './admin/shared'
 import { RailIcon } from './admin/widgets'
+import { useAdminTheme } from './admin/adminTheme'
 
 // Master admin panel (Zyam only). Hidden route #admin — there is NO admin
 // button anywhere in the app. Login issues a server-verified session token;
@@ -86,6 +88,12 @@ export default function Admin() {
   const [allActivityError, setAllActivityError] = useState('')
 
   const [chartMode, setChartMode] = useState('revenue')
+
+  // Admin dark/light theme — separate from the POS client theme
+  // (src/lib/theme.js): own localStorage key 'zyam-admin-theme', own
+  // root class 'admin-dark'. Light is the default (Quixotic light look).
+  const { adminTheme, toggleAdminThemeWithWipe } = useAdminTheme()
+  const adminDark = adminTheme === 'dark'
 
   // Slow connections can leave an admin RPC pending forever: no error, no
   // data — the panel then shows empty cards with no message at all. Race
@@ -617,8 +625,8 @@ export default function Admin() {
   }
 
   return (
-    <div className="min-h-screen bg-[#eef0f2] text-stone-900">
-      {/* Top bar — logo, pill nav, search, avatar */}
+    <div className={`admin-root min-h-screen bg-[#eef0f2] text-stone-900 ${adminDark ? 'admin-dark' : ''}`}>
+      {/* Top bar — logo, pill nav, search, theme toggle, avatar */}
       <header className="sticky top-0 z-20 border-b border-stone-200/70 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
@@ -651,6 +659,17 @@ export default function Admin() {
               placeholder="Search clients…"
               className="hidden w-44 rounded-full border border-stone-200 bg-stone-50 px-4 py-2 text-sm outline-none transition placeholder:text-stone-400 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 md:block"
             />
+            {/* Dark / light toggle — admin-only theme (localStorage
+                'zyam-admin-theme', class 'admin-dark' on the admin root).
+                Circle-wipe switch, same as the POS theme switch. */}
+            <button
+              onClick={toggleAdminThemeWithWipe}
+              aria-label={adminDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={adminDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-700 shadow-sm transition hover:bg-stone-50"
+            >
+              <Icon name={adminDark ? 'sun' : 'moon'} size={18} />
+            </button>
             <button
               onClick={() => {
                 loadBusinesses(token)

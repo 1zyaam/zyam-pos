@@ -621,3 +621,113 @@ html {
 .theme-light .bg-emerald-600 .text-white { color: #fff; }
 .theme-light .bg-emerald-600 .bg-white\/10 { background-color: rgb(255 255 255 / 0.1); }
 .theme-light .bg-emerald-600 .bg-white\/15 { background-color: rgb(255 255 255 / 0.15); }
+
+/* ------------------------------------------------------------------ */
+/* Admin dark theme (2026-12-02) — the master panel's own dark/light  */
+/* toggle. SEPARATE from the POS client theme: own localStorage key    */
+/* ('zyam-admin-theme', see src/pages/admin/adminTheme.js) and own     */
+/* root class ('admin-dark' on the .admin-root element) — the POS      */
+/* 'theme-light' html class and 'zyam-pos-theme' key are never read    */
+/* or written here. Light stays the Quixotic light look; dark maps    */
+/* every light admin surface to a dark one with light text — never     */
+/* white-on-white, never faint text (the user's complaint).            */
+/* Unlayered rules, placed after the .theme-light section, so they     */
+/* beat the utility layer (and any .theme-light rule) at equal         */
+/* specificity. White-on-colour buttons (emerald/rose) and the         */
+/* emerald hero keep their colours in both themes; only the            */
+/* stone-900 (near-black) buttons invert to light in dark mode.       */
+/* ------------------------------------------------------------------ */
+
+/* --- Page + card surfaces ------------------------------------------ */
+.admin-dark.admin-root.bg-\[\#eef0f2\] { background-color: #0f1113; }
+.admin-dark.admin-root.text-stone-900 { color: #f5f5f4; }
+.admin-dark .bg-white { background-color: #1b1e22; }
+.admin-dark .bg-white\/90 { background-color: rgb(27 30 34 / 0.9); }
+.admin-dark .bg-stone-50 { background-color: #15181b; }
+.admin-dark .bg-stone-100 { background-color: #22262b; }
+.admin-dark .bg-stone-200 { background-color: #262b31; }
+.admin-dark .bg-stone-300 { background-color: #3a4048; }
+.admin-dark .stroke-stone-100 { stroke: #2a2f35; }
+
+/* --- Text ---------------------------------------------------------- */
+.admin-dark .text-stone-900 { color: #f5f5f4; }
+.admin-dark .text-stone-800 { color: #e7e5e4; }
+.admin-dark .text-stone-700 { color: #d6d3d1; }
+.admin-dark .text-stone-600 { color: #a8a29e; }
+.admin-dark .text-stone-400 { color: #a8a29e; }
+.admin-dark .text-emerald-600 { color: #34d399; }
+.admin-dark .text-emerald-700 { color: #34d399; }
+.admin-dark .text-emerald-800 { color: #6ee7b7; }
+.admin-dark .text-amber-700 { color: #fbbf24; }
+.admin-dark .text-amber-800 { color: #fcd34d; }
+.admin-dark .text-rose-700 { color: #fb7185; }
+.admin-dark .text-rose-800 { color: #fda4af; }
+.admin-dark .text-sky-800 { color: #7dd3fc; }
+
+/* --- Soft tint fills (badges, pills, selected rows) ---------------- */
+.admin-dark .bg-emerald-50 { background-color: rgb(16 185 129 / 0.12); }
+.admin-dark .bg-emerald-50\/60 { background-color: rgb(16 185 129 / 0.1); }
+.admin-dark .bg-emerald-50\/80 { background-color: rgb(16 185 129 / 0.14); }
+.admin-dark .bg-emerald-100 { background-color: rgb(16 185 129 / 0.18); }
+.admin-dark .bg-emerald-600\/25 { background-color: rgb(16 185 129 / 0.35); }
+.admin-dark .bg-amber-50 { background-color: rgb(245 158 11 / 0.12); }
+.admin-dark .bg-amber-100 { background-color: rgb(245 158 11 / 0.18); }
+.admin-dark .bg-rose-50 { background-color: rgb(244 63 94 / 0.12); }
+.admin-dark .bg-rose-100 { background-color: rgb(244 63 94 / 0.18); }
+.admin-dark .bg-sky-100 { background-color: rgb(56 189 248 / 0.18); }
+
+/* --- Borders + rings ----------------------------------------------- */
+.admin-dark .border-stone-100 { border-color: #23272c; }
+.admin-dark .border-stone-200 { border-color: #2a2f35; }
+.admin-dark .border-stone-200\/70 { border-color: rgb(42 47 53 / 0.7); }
+.admin-dark .border-stone-200\/80 { border-color: rgb(42 47 53 / 0.8); }
+.admin-dark .border-stone-300 { border-color: #3a4048; }
+.admin-dark .border-emerald-200 { border-color: rgb(16 185 129 / 0.35); }
+.admin-dark .border-amber-200 { border-color: rgb(245 158 11 / 0.35); }
+.admin-dark .border-rose-200 { border-color: rgb(244 63 94 / 0.35); }
+.admin-dark .ring-stone-200 { --tw-ring-color: #2a2f35; }
+.admin-dark .ring-stone-200\/70 { --tw-ring-color: rgb(42 47 53 / 0.7); }
+.admin-dark .ring-emerald-100 { --tw-ring-color: rgb(16 185 129 / 0.25); }
+.admin-dark .ring-emerald-200 { --tw-ring-color: rgb(16 185 129 / 0.35); }
+.admin-dark .ring-amber-200 { --tw-ring-color: rgb(245 158 11 / 0.35); }
+.admin-dark .ring-rose-200 { --tw-ring-color: rgb(244 63 94 / 0.35); }
+.admin-dark .ring-sky-200 { --tw-ring-color: rgb(56 189 248 / 0.35); }
+
+/* --- Hover / focus ------------------------------------------------- */
+.admin-dark .hover\:bg-stone-50:hover { background-color: #1e2226; }
+.admin-dark .hover\:bg-stone-100:hover { background-color: #262b31; }
+.admin-dark .hover\:bg-emerald-50\/60:hover { background-color: rgb(16 185 129 / 0.1); }
+.admin-dark .hover\:text-stone-800:hover { color: #e7e5e4; }
+.admin-dark .focus\:bg-white:focus { background-color: #1b1e22; }
+.admin-dark .focus\:ring-emerald-100:focus { --tw-ring-color: rgb(16 185 129 / 0.3); }
+.admin-dark .placeholder\:text-stone-400::placeholder { color: #9ca3af; }
+
+/* --- Near-black buttons invert to light in dark mode --------------- */
+/* Log out / Set password / Set PIN / Send reset email are bg-stone-900
+   with white text. On a dark panel that is unreadable, so they flip to
+   light buttons with ink text (their hover:bg-stone-700 flips with them). */
+.admin-dark .bg-stone-900 { background-color: #e7e5e4; }
+.admin-dark .bg-stone-900.text-white { color: #1c1917; }
+.admin-dark .hover\:bg-stone-700:hover { background-color: #d6d3d1; }
+
+/* --- Admin modals keep the dark POS card in both admin themes ------ */
+/* The ConfirmModal (freeze/suspend) uses .card + .btn-ghost + .icon-btn
+   with white text. In admin-light + POS-light the global .theme-light
+   rules would turn that card white and the text unreadable — pin the
+   modal's dark surfaces under .admin-root so the POS theme can never
+   break an admin dialog. Scoped to .admin-root; the POS is untouched. */
+.admin-root .card {
+  background: var(--color-midnight-card);
+  border-color: rgb(255 255 255 / 0.06);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
+}
+.admin-root .btn-ghost {
+  border-color: rgb(255 255 255 / 0.15);
+  color: #fff;
+}
+.admin-root .btn-ghost:hover { background: rgb(255 255 255 / 0.05); }
+.admin-root .icon-btn { color: rgb(255 255 255 / 0.7); }
+.admin-root .icon-btn:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}

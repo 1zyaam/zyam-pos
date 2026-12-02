@@ -35,7 +35,7 @@ export default function Sparkline({
       <svg
         viewBox={`0 0 ${w} ${h}`}
         width="100%"
-        height="auto"
+        height={h}
         preserveAspectRatio="none"
         className={className}
         style={style}
@@ -54,7 +54,7 @@ export default function Sparkline({
     <svg
       viewBox={`0 0 ${w} ${h}`}
       width="100%"
-      height="auto"
+      height={h}
       preserveAspectRatio="none"
       className={className}
       style={style}
