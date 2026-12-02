@@ -112,3 +112,10 @@ export const recordFeeCollection = (args) => callFn('record_fee_collection', arg
 // re-validates balance; the UI also checks debits = credits before saving.
 export const postJournalEntry = (args) => callFn('post_journal_entry', args)
 export const seedChartOfAccounts = (businessId) => callFn('seed_chart_of_accounts', { p_business_id: businessId })
+
+// Signup business creation (migration 009) — creates the caller's business
+// if they have none; returns the existing one otherwise. Used by Signup.jsx
+// (session fallback) and the Dashboard "Complete your setup" screen
+// (recovery for accounts created before 009, e.g. 1.zyaam@gmail.com).
+export const ensureBusiness = (businessName, mode) =>
+  callFn('ensure_business_for_owner', { p_business_name: businessName, p_mode: mode })

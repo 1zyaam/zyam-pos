@@ -138,6 +138,108 @@ create trigger trg_business_defaults
   before insert on public.businesses
   for each row execute function public.fn_business_defaults();
 
+-- 009 — signup creates the business server-side (2026-12-02). Signup.jsx
+-- used to insert the businesses row from the browser right after signUp;
+-- with email confirmation ON signUp returns NO session, so the insert ran
+-- as anon -> 42501 "permission denied for table businesses". Now the
+-- business is created by a trigger on auth.users (from signUp metadata) and
+-- by the ensure_business_for_owner RPC (recovery / setup completion).
+create or replace function public.fn_signup_modes()
+returns text[] language sql stable as $$
+  select array[
+    'perfume','quick_sale','restaurant_one','restaurant_two','hotel','grocery',
+    'gym','clinic','laboratory','book_depot','garments','mobile','pharmacy',
+    'hardware','distributor','auto_moto','small_business','school','academy'
+  ];
+$$;
+
+create or replace function public.fn_slug_for_business(p_name text)
+returns text language plpgsql stable set search_path = public, extensions as $$
+declare
+  v_base text;
+  v_slug text;
+  v_n int := 2;
+begin
+  -- Lower FIRST: regexp_replace [^a-z0-9] would otherwise eat every
+  -- uppercase letter (e.g. "MIRZA" -> "-----" -> empty -> 'business').
+  v_base := regexp_replace(lower(coalesce(p_name, '')), '[^a-z0-9]+', '-', 'g');
+  v_base := btrim(v_base, '-');
+  if v_base = '' then v_base := 'business'; end if;
+  v_slug := v_base;
+  while exists (select 1 from public.businesses where slug = v_slug) loop
+    v_slug := v_base || '-' || v_n;
+    v_n := v_n + 1;
+  end loop;
+  return v_slug;
+end;
+$$;
+
+create or replace function public.fn_create_business_on_signup()
+returns trigger language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_name text;
+  v_mode text;
+  v_slug text;
+begin
+  -- Only signups that carry business details in user metadata.
+  -- Dashboard / admin-created users have none -> nothing to do.
+  v_name := nullif(btrim(coalesce(new.raw_user_meta_data ->> 'business_name', '')), '');
+  v_mode := nullif(btrim(coalesce(new.raw_user_meta_data ->> 'mode', '')), '');
+  if v_name is null or v_mode is null then return new; end if;
+  if not (v_mode = any (public.fn_signup_modes())) then return new; end if;
+  -- Exactly one business per owner.
+  if exists (select 1 from public.businesses where owner_id = new.id) then return new; end if;
+  v_slug := public.fn_slug_for_business(v_name);
+  begin
+    insert into public.businesses (owner_id, name, mode, slug, email)
+    values (new.id, v_name, v_mode, v_slug, new.email);
+  exception when others then
+    -- NEVER break an Auth signup because of a business-row failure.
+    -- The app offers "Complete your setup" after login instead.
+    raise warning 'fn_create_business_on_signup failed for user %: %', new.id, sqlerrm;
+  end;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_create_business_on_signup on auth.users;
+create trigger trg_create_business_on_signup
+  after insert on auth.users
+  for each row execute function public.fn_create_business_on_signup();
+
+create or replace function public.ensure_business_for_owner(
+  p_business_name text, p_mode text
+) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_owner uuid := auth.uid();
+  v_name text := nullif(btrim(coalesce(p_business_name, '')), '');
+  v_mode text := nullif(btrim(coalesce(p_mode, '')), '');
+  v_biz public.businesses%rowtype;
+begin
+  if v_owner is null then raise exception 'not_authenticated'; end if;
+  -- Idempotent: the owner already has a business -> return it, create nothing.
+  select * into v_biz from public.businesses
+    where owner_id = v_owner order by created_at asc limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', true, 'business_id', v_biz.id, 'slug', v_biz.slug,
+      'name', v_biz.name, 'mode', v_biz.mode, 'created', false);
+  end if;
+  if v_name is null then raise exception 'invalid_name'; end if;
+  if not (v_mode = any (public.fn_signup_modes())) then raise exception 'invalid_mode'; end if;
+  insert into public.businesses (owner_id, name, mode, slug, email)
+  values (v_owner, v_name, v_mode, public.fn_slug_for_business(v_name),
+          (select email from auth.users where id = v_owner))
+  returning * into v_biz;
+  return jsonb_build_object(
+    'ok', true, 'business_id', v_biz.id, 'slug', v_biz.slug,
+    'name', v_biz.name, 'mode', v_biz.mode, 'created', true);
+end;
+$$;
+
+revoke execute on function public.ensure_business_for_owner(text, text) from public;
+grant execute on function public.ensure_business_for_owner(text, text) to authenticated;
+
 create trigger trg_business_touch
   before update on public.businesses
   for each row execute function public.fn_touch_updated_at();

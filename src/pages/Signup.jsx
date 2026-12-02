@@ -1,33 +1,81 @@
 import { useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
+import { ensureBusiness } from '../lib/api'
 import { MODES } from '../lib/modes'
 
-// Phase 1: signup creates the Supabase Auth user + a businesses row (trial).
-// The server (RLS + triggers in schema.sql) sets trial_ends_at and status —
-// the client can never set its own role, status or trial dates.
+// Signup — creates the Supabase Auth user; the BUSINESSES row is created
+// server-side (migration 009): a trigger on auth.users reads the business
+// name + mode from the signUp metadata, so signup works whether email
+// confirmation is ON (no session returned) or OFF. The browser NEVER
+// inserts into businesses itself — with confirmation ON that insert ran as
+// anon and failed 42501 "permission denied for table businesses".
+// If a session IS returned (confirmation OFF) and the trigger somehow did
+// not create the business, the ensure_business RPC is the fallback.
+// If the account already exists, show a friendly message + Log in link
+// instead of Supabase's raw error.
 export default function Signup() {
   const [businessName, setBusinessName] = useState('')
   const [mode, setMode] = useState('restaurant_one')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
+  const [alreadyRegistered, setAlreadyRegistered] = useState(false)
   const [quickSlug, setQuickSlug] = useState('')
+
+  function slugify(name) {
+    const s = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    return s || 'business'
+  }
 
   async function submit(e) {
     e.preventDefault()
     if (!isBackendConfigured) return setMsg('Backend not configured yet — see README.md § Deploy.')
-    const { data, error } = await supabase.auth.signUp({ email, password })
-    if (error) return setMsg(error.message)
-    const { error: bizError } = await supabase.from('businesses').insert({
-      owner_id: data.user?.id,
-      name: businessName,
-      mode,
-      slug: businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    setAlreadyRegistered(false)
+    setQuickSlug('')
+    const { data, error } = await supabase.auth.signUp({
       email,
+      password,
+      options: { data: { business_name: businessName, mode } },
     })
-    if (bizError) return setMsg(bizError.message)
-    setQuickSlug(businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-'))
-    setMsg('Account created — your 7-day free trial has started. Check your email to confirm, then log in.')
+    if (error) {
+      if (error.message.toLowerCase().includes('already registered')) {
+        setAlreadyRegistered(true)
+        return setMsg('Is email par account pehle se bana hua hai — please log in karein.')
+      }
+      return setMsg(error.message)
+    }
+    const userId = data.user?.id
+    if (data.session && userId) {
+      // Confirmation OFF (or already confirmed): we are logged in. The
+      // trigger should already have created the business; if not, the RPC
+      // creates it now — never a client-side insert.
+      try {
+        let { data: rows } = await supabase
+          .from('businesses')
+          .select('slug')
+          .eq('owner_id', userId)
+          .order('created_at', { ascending: true })
+          .limit(1)
+        let slug = rows?.[0]?.slug
+        if (!slug) {
+          const created = await ensureBusiness(businessName, mode)
+          slug = created?.slug || slugify(businessName)
+        }
+        setQuickSlug(slug)
+        setMsg('Account created — your 7-day free trial has started.')
+      } catch (err) {
+        // Business will be created by the trigger / setup screen; the
+        // account itself is already created, so do not block the user.
+        setQuickSlug(slugify(businessName))
+        setMsg('Account created — your 7-day free trial has started. Apna business setup login ke baad complete hoga.')
+      }
+      return
+    }
+    // Confirmation ON: no session yet. The trigger already created the
+    // business row server-side; after confirming the email and logging in,
+    // the POS opens. (If anything went wrong, the Dashboard shows a
+    // "Complete your setup" form instead of a dead end.)
+    setMsg('Account created — apne email par confirmation link check karein, phir log in karein. Aapka business ready hoga.')
   }
 
   return (
@@ -46,6 +94,11 @@ export default function Signup() {
         <button className="w-full rounded-full bg-lime py-3 font-bold text-ink">Create account — free trial</button>
       </form>
       {msg && <p className="mt-4 text-sm text-white/70">{msg}</p>}
+      {alreadyRegistered && (
+        <p className="mt-4 text-sm">
+          <a href="#/login" className="font-semibold text-lime">Log in karein →</a>
+        </p>
+      )}
       {quickSlug && (
         <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">
           Your quick link: <a href={`#/pin/${quickSlug}`} className="break-all font-semibold text-lime">{window.location.origin}/#/pin/{quickSlug}</a>

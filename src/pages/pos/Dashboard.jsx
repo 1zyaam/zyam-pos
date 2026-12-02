@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { businessSetPin, checkAccess } from '../../lib/api'
+import { businessSetPin, checkAccess, ensureBusiness } from '../../lib/api'
+import { MODES } from '../../lib/modes'
 import { useBusiness, fmtRs, startOfTodayISO } from '../../hooks/useBusiness'
 import PosNav from '../../components/PosNav'
 
@@ -8,7 +9,7 @@ import PosNav from '../../components/PosNav'
 // today's sale + orders today come from orders, low stock from products,
 // pending orders from open orders. PIN sessions read pin_dashboard RPC data.
 export default function Dashboard() {
-  const { business, businesses, switchBusiness, pinSession, pinKpis, loading, error } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, pinKpis, loading, error, authed } = useBusiness()
   const [kpis, setKpis] = useState(null)
   const [kpiLoading, setKpiLoading] = useState(false)
   const [access, setAccess] = useState(null)
@@ -16,6 +17,23 @@ export default function Dashboard() {
   const [pin2, setPin2] = useState('')
   const [pinMsg, setPinMsg] = useState('')
   const [copied, setCopied] = useState(false)
+  // "Complete your setup" — for accounts created before migration 009
+  // (e.g. Zyam's 1.zyaam test signup): logged in but no business row yet.
+  const [setupName, setSetupName] = useState('')
+  const [setupMode, setSetupMode] = useState('restaurant_one')
+  const [setupMsg, setSetupMsg] = useState('')
+
+  async function completeSetup(e) {
+    e.preventDefault()
+    if (!setupName.trim()) return setSetupMsg('Business ka naam likhein.')
+    try {
+      const res = await ensureBusiness(setupName.trim(), setupMode)
+      if (res?.ok) window.location.reload()
+      else setSetupMsg('Setup complete nahi ho saka — dobara koshish karein.')
+    } catch (err) {
+      setSetupMsg(err.message || 'Setup complete nahi ho saka.')
+    }
+  }
 
   useEffect(() => {
     if (!business?.id || pinSession) return
@@ -116,6 +134,21 @@ export default function Dashboard() {
       <div className="mx-auto max-w-6xl px-4 py-8">
         {loading ? (
           <p className="text-white/60">Loading…</p>
+        ) : !business && authed && !pinSession ? (
+          <div className="rounded-2xl bg-midnight-card p-6">
+            <h1 className="font-display text-2xl font-extrabold">Complete your setup</h1>
+            <p className="mt-2 text-sm text-white/60">Aapka account ban gaya hai, lekin business abhi set nahi hua. Neeche apne business ka naam aur type likhein — aapka 7-day free trial shuru ho jayega.</p>
+            <form onSubmit={completeSetup} className="mt-4 space-y-3">
+              <input required value={setupName} onChange={(e) => setSetupName(e.target.value)} placeholder="Business name" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
+              <select value={setupMode} onChange={(e) => setSetupMode(e.target.value)} className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none">
+                {MODES.map((m) => (
+                  <option key={m.key} value={m.key}>{m.label}</option>
+                ))}
+              </select>
+              <button className="w-full rounded-full bg-lime py-3 font-bold text-ink">Setup complete karein — free trial shuru karein</button>
+            </form>
+            {setupMsg && <p className="mt-3 text-sm text-white/80">{setupMsg}</p>}
+          </div>
         ) : !business ? (
           <div className="rounded-2xl bg-midnight-card p-6">
             <h1 className="font-display text-2xl font-extrabold">Login karein</h1>

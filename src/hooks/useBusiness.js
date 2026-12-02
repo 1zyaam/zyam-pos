@@ -41,6 +41,11 @@ export function useBusiness() {
   const [pinKpis, setPinKpis] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // True when an Auth (email/password) user is logged in — even if they
+  // have no business yet (e.g. an account created before migration 009).
+  // The Dashboard uses this to show "Complete your setup" instead of the
+  // generic "Login karein" card.
+  const [authed, setAuthed] = useState(false)
 
   function switchBusiness(id) {
     if (!id) return
@@ -61,6 +66,7 @@ export function useBusiness() {
         const { data } = await supabase.auth.getUser()
         const user = data?.user
         if (user) {
+          if (!cancelled) setAuthed(true)
           const { data: rows, error: err } = await supabase
             .from('businesses')
             .select('id, slug, name, mode, restaurant_system, phone, whatsapp, email, address, ntn_strn, branding, settings, status, trial_ends_at, subscription_ends_at')
@@ -122,7 +128,7 @@ export function useBusiness() {
   // Live presence heartbeat (60s) once the business is known.
   useHeartbeat(business?.id, pinSession)
 
-  return { business, businesses, switchBusiness, pinSession, pinKpis, loading, error }
+  return { business, businesses, switchBusiness, pinSession, pinKpis, loading, error, authed }
 }
 
 export const fmtRs = (n) =>
