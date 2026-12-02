@@ -12,6 +12,20 @@ export default defineConfig({
     // Vite 6's default (baseline-widely-available, ~Chrome 107) would
     // silently fail to run on an un-updated old device.
     target: 'es2019',
+    // Multi-page split (Zyam, 2026-12-02): NO single large bundle.
+    // Vendor code ships in its own parallel, long-cacheable chunks so the
+    // app's own first-load chunk stays small; routes are already lazy
+    // (see App.jsx). react-vendor + supabase-vendor change rarely, so the
+    // browser caches them across deploys while only the app chunk changes.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/') || id.includes('node_modules/scheduler/')) return 'react-vendor'
+          if (id.includes('node_modules/@supabase/')) return 'supabase-vendor'
+          return undefined
+        },
+      },
+    },
   },
   server: {
     port: 5173,

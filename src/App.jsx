@@ -1,16 +1,20 @@
 import { Component, Suspense, lazy, useEffect, useState } from 'react'
 import Landing from './pages/Landing.jsx'
-import Signup from './pages/Signup.jsx'
-import Login from './pages/Login.jsx'
-import PinLogin from './pages/PinLogin.jsx'
+// Auth pages are lazy too: a first-time visitor only ever sees the landing
+// page, so Login/Signup/PIN code must not ride in the first-load chunk.
+const Signup = lazy(() => import('./pages/Signup.jsx'))
+const Login = lazy(() => import('./pages/Login.jsx'))
+const PinLogin = lazy(() => import('./pages/PinLogin.jsx'))
 import { isBackendConfigured } from './lib/supabase'
 
 // LOAD PERFORMANCE (2026-12-02): the whole app used to ship as ONE 676 KB
 // JS bundle, so first paint waited for every POS/school/admin page to
 // download — on a slow connection that felt like endless buffering. Only the
-// light entry pages (landing / signup / login / PIN) stay in the initial
-// chunk; everything heavy is lazy-loaded on demand (React.lazy) so it
-// downloads only when that route opens.
+// landing page stays in the initial chunk; signup/login/PIN are lazy too
+// (a first-time visitor only sees the landing page). Everything heavy is
+// lazy-loaded on demand (React.lazy) so it downloads only when that route
+// opens. Vendor code (React, Supabase) ships in separate parallel chunks
+// (see vite.config.js manualChunks) — no single large bundle remains.
 // Zyam POS — hash routing: / = landing, #/signup, #/login, #/pin/<slug>,
 // #/s/<slug> (public school website), #/apply/<slug> (public admission),
 // #/pos (+ /billing /tables /kot /inventory /customers /staff /deals
@@ -126,11 +130,11 @@ export default function App() {
         </div>
       )}
       {page === 'landing' && <Landing />}
-      {page === 'signup' && <Signup />}
-      {page === 'login' && <Login />}
-      {page === 'pin' && <PinLogin />}
       <ErrorBoundary>
         <Suspense fallback={<Loading />}>
+          {page === 'signup' && <Signup />}
+          {page === 'login' && <Login />}
+          {page === 'pin' && <PinLogin />}
           {page === 'school-site' && <SchoolSite />}
           {page === 'apply' && <AdmissionForm />}
           {page === 'pos' && <Dashboard />}
