@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { useBusiness } from '../../hooks/useBusiness'
+import PosNav from '../../components/PosNav'
 import { recordFeeCollection } from '../../lib/api'
 
 // School mode — Fees (owner only).
@@ -23,8 +25,7 @@ function rs(n) {
 }
 
 export default function Fees() {
-  const [biz, setBiz] = useState(null)
-  const [noUser, setNoUser] = useState(false)
+  const { business: biz, businesses, switchBusiness, loading: bizLoading } = useBusiness()
   const [vouchers, setVouchers] = useState([])
   const [heads, setHeads] = useState([])
   const [loading, setLoading] = useState(true)
@@ -38,24 +39,6 @@ export default function Fees() {
   const [headForm, setHeadForm] = useState({ name: '', amount: '' })
   const [headMsg, setHeadMsg] = useState('')
   const [msg, setMsg] = useState('')
-
-  useEffect(() => {
-    supabase.auth.getUser().then(async ({ data }) => {
-      const user = data?.user
-      if (!user) {
-        setNoUser(true)
-        setLoading(false)
-        return
-      }
-      const { data: rows } = await supabase
-        .from('businesses')
-        .select('id, slug, name')
-        .eq('owner_id', user.id)
-        .limit(1)
-      if (rows?.[0]) setBiz(rows[0])
-      else setLoading(false)
-    })
-  }, [])
 
   useEffect(() => {
     if (!biz) return
@@ -156,7 +139,7 @@ export default function Fees() {
     loadAll(biz.id)
   }
 
-  if (noUser || (!biz && !loading)) {
+  if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Fees</h1>
@@ -172,7 +155,9 @@ export default function Fees() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className="min-h-screen">
+      <PosNav business={biz} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={false} />
+      <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="font-display text-3xl font-extrabold">Fees — {biz?.name || ''}</h1>
       <p className="mt-1 text-white/60">Fee vouchers, collection aur fee heads.</p>
 
@@ -349,6 +334,7 @@ export default function Fees() {
       <a href="#/pos/dashboard" className="mt-8 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
         Back to dashboard
       </a>
+    </div>
     </div>
   )
 }

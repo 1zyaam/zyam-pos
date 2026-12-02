@@ -16,7 +16,7 @@ const COLUMNS = [
 ]
 
 export default function Kot() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [tickets, setTickets] = useState([])
   const [err, setErr] = useState('')
   const [advancing, setAdvancing] = useState('')
@@ -68,7 +68,7 @@ export default function Kot() {
 
   return (
     <div className="kot-dark min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">KOT — Kitchen</h1>
         <p className="mt-1 text-white/60">Har 15 second mein auto-refresh. Ticket ko agle status par le jayein.</p>

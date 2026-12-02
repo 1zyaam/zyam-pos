@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { placeOrder, voidOrder } from '../../lib/api'
+import { placeOrder, voidOrder, recordPayment } from '../../lib/api'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
 import PosNav from '../../components/PosNav'
 
@@ -33,7 +33,7 @@ function tableParamFromHash() {
 }
 
 export default function Billing() {
-  const { business, pinSession, loading, error } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading, error } = useBusiness()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [tables, setTables] = useState([])
@@ -44,12 +44,23 @@ export default function Billing() {
   const [tableId, setTableId] = useState('')
   const [waiter, setWaiter] = useState('')
   const [method, setMethod] = useState('cash')
+  const [customers, setCustomers] = useState([])
+  const [customerId, setCustomerId] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [receipt, setReceipt] = useState(null)
   const [receiptLines, setReceiptLines] = useState([])
   const [voided, setVoided] = useState(false)
   const [loadError, setLoadError] = useState('')
+  // Orders list — every order for this business (today first), so open
+  // orders can be voided or settled from the UI instead of being stuck.
+  const [orders, setOrders] = useState([])
+  const [ordersMsg, setOrdersMsg] = useState('')
+  const [settleId, setSettleId] = useState(null)
+  const [settleMethod, setSettleMethod] = useState('cash')
+  const [settleAmount, setSettleAmount] = useState('')
+  const [settleCustomerId, setSettleCustomerId] = useState('')
+  const [settleBusy, setSettleBusy] = useState(false)
 
   useEffect(() => {
     setTableId(tableParamFromHash())
@@ -60,16 +71,19 @@ export default function Billing() {
     let cancelled = false
     async function load() {
       try {
-        const [{ data: prods, error: perr }, { data: cats }, { data: tbls }] = await Promise.all([
+        const [{ data: prods, error: perr }, { data: cats }, { data: tbls }, { data: custs }] = await Promise.all([
           supabase.from('products').select('id, name, price, cost, stock, low_stock_at, category_id, active').eq('business_id', business.id).eq('active', true).gt('price', 0).order('name'),
           supabase.from('categories').select('id, name').eq('business_id', business.id).order('sort_order').order('name'),
           supabase.from('pos_tables').select('id, label, status').eq('business_id', business.id).order('label'),
+          supabase.from('customers').select('id, name').eq('business_id', business.id).order('name'),
         ])
         if (perr) throw perr
         if (cancelled) return
         setProducts(prods || [])
         setCategories(cats || [])
         setTables(tbls || [])
+        setCustomers(custs || [])
+        refreshOrders()
       } catch (e) {
         if (!cancelled) setLoadError(e.message || 'Products load nahi ho sake.')
       }
@@ -77,6 +91,25 @@ export default function Billing() {
     load()
     return () => { cancelled = true }
   }, [business?.id, pinSession])
+
+  async function refreshOrders() {
+    if (!business?.id) return
+    try {
+      const { data: ords, error: oerr } = await supabase
+        .from('orders').select('id, order_no, type, status, total, table_id, waiter_name, created_at')
+        .eq('business_id', business.id).order('created_at', { ascending: false }).limit(30)
+      if (oerr) throw oerr
+      const ids = (ords || []).map((o) => o.id)
+      let paidByOrder = {}
+      if (ids.length) {
+        const { data: pays } = await supabase.from('payments').select('order_id, amount').in('order_id', ids)
+        for (const p of pays || []) paidByOrder[p.order_id] = (paidByOrder[p.order_id] || 0) + Number(p.amount || 0)
+      }
+      setOrders((ords || []).map((o) => ({ ...o, paid: paidByOrder[o.id] || 0 })))
+    } catch (e) {
+      setOrdersMsg(e.message || 'Orders load nahi ho sake.')
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -108,8 +141,24 @@ export default function Billing() {
     return next
   })
 
+  // Today's open/paid order per table — the table dropdown shows occupied
+  // tables with their order number (pos_tables.status alone goes stale).
+  const orderByTable = useMemo(() => {
+    const map = {}
+    for (const o of orders) {
+      if (o.table_id && (o.status === 'open' || o.status === 'paid') && !map[o.table_id]) map[o.table_id] = o
+    }
+    return map
+  }, [orders])
+
   async function checkout() {
     if (lines.length === 0 || busy) return
+    // Udhaar is credit: it MUST belong to a customer, otherwise the money
+    // is owed by nobody. The server enforces this too.
+    if (method === 'udhaar' && !customerId) {
+      setMsg('Udhaar ke liye customer chunna zaroori hai — neeche customer select karein.')
+      return
+    }
     setBusy(true)
     setMsg('Placing order… (server prices it — client prices are never trusted.)')
     setReceipt(null)
@@ -121,12 +170,19 @@ export default function Billing() {
         p_type: orderType,
         p_table_id: orderType === 'dinein' && tableId ? tableId : null,
         p_items: lines.map((l) => ({ product_id: l.id, qty: l.qty })),
+        // FULL PAYMENT: the server records this payment at the SERVER total
+        // (tax + deal included). The client amount is only a pre-tax
+        // estimate — recording it left every cash order "open" with Baaki.
         p_payments: [{ method, amount: clientTotal }],
+        p_pay_full: true,
+        p_customer_id: method === 'udhaar' ? customerId : null,
         p_waiter: waiter.trim() || null,
       })
       setReceipt(res)
       setReceiptLines(lines.map((l) => ({ name: l.name, qty: l.qty, price: l.price })))
       setCart({})
+      setCustomerId('')
+      refreshOrders()
       if (Number(res?.total) !== clientTotal) {
         setMsg(`Server total (${fmtRs(res?.total)}) aapke estimate (${fmtRs(clientTotal)}) se mukhtalif hai — server total final hai (deal/tax ke baad).`)
       } else {
@@ -146,6 +202,8 @@ export default function Billing() {
         setMsg(`Stock kam hai: ${m.split('insufficient_stock:')[1]?.trim() || ''} — quantity kam karein ya stock barhayein.`)
       } else if (m.includes('product_not_found')) {
         setMsg('Koi item ab active nahi — list refresh kar ke dobara try karein.')
+      } else if (m.includes('udhaar_customer_required')) {
+        setMsg('Udhaar ke liye customer chunna zaroori hai — customer select karein.')
       } else {
         setMsg(`Order place nahi ho saka: ${m}`)
       }
@@ -161,10 +219,55 @@ export default function Billing() {
       await voidOrder(receipt.order_id)
       setVoided(true)
       setMsg('Order void ho gaya — stock bilkul wapas aa gaya hai.')
+      refreshOrders()
     } catch (err) {
       setMsg(`Void nahi ho saka: ${err.message}`)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function voidOrderRow(orderId) {
+    if (!orderId || settleBusy) return
+    setSettleBusy(true)
+    setOrdersMsg('')
+    try {
+      await voidOrder(orderId)
+      setOrdersMsg('Order void ho gaya — stock wapas aa gaya hai.')
+      refreshOrders()
+    } catch (err) {
+      setOrdersMsg(`Void nahi ho saka: ${err.message}`)
+    } finally {
+      setSettleBusy(false)
+    }
+  }
+
+  function openSettle(o) {
+    setSettleId(o.id)
+    setSettleMethod('cash')
+    setSettleAmount(String(Math.max(0, Number(o.total || 0) - Number(o.paid || 0))))
+    setSettleCustomerId('')
+    setOrdersMsg('')
+  }
+
+  async function settleOrderRow(o) {
+    if (!o || settleBusy) return
+    const amount = Number(settleAmount)
+    if (!amount || amount <= 0) return setOrdersMsg('Sahi amount likhein.')
+    if (settleMethod === 'udhaar' && !settleCustomerId) {
+      return setOrdersMsg('Udhaar settle ke liye customer chunna zaroori hai.')
+    }
+    setSettleBusy(true)
+    setOrdersMsg('')
+    try {
+      await recordPayment({ p_order_id: o.id, p_method: settleMethod, p_amount: amount, p_reference: null, p_customer_id: settleMethod === 'udhaar' ? settleCustomerId : null })
+      setOrdersMsg('Payment record ho gayi.')
+      setSettleId(null)
+      refreshOrders()
+    } catch (err) {
+      setOrdersMsg(`Settle nahi ho saka: ${err.message}`)
+    } finally {
+      setSettleBusy(false)
     }
   }
 
@@ -179,7 +282,7 @@ export default function Billing() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Billing{business ? ` — ${business.name}` : ''}</h1>
         <p className="mt-1 text-white/60">Search karein, item tap karein, payment complete karein. Price aur deal server lagata hai.</p>
@@ -205,8 +308,19 @@ export default function Billing() {
             {loadError && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{loadError}</p>}
 
             {receipt ? (
-              <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
-                <h2 className="font-display text-xl font-extrabold">Receipt — Order #{receipt.order_no}</h2>
+              <div id="print-area" className="mt-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
+                {/* Business profile + branding from Settings — a receipt
+                    without the business name, phone and footer is not a
+                    real receipt. */}
+                <h2 className="font-display text-xl font-extrabold">{business.name}</h2>
+                {business.phone && <p className="mt-0.5 text-sm text-white/60">Phone: {business.phone}</p>}
+                {business.address && <p className="text-sm text-white/60">{business.address}</p>}
+                {business.ntn_strn && <p className="text-sm text-white/60">NTN / STRN: {business.ntn_strn}</p>}
+                <p className="mt-2 text-sm text-white/60">
+                  {business.branding?.invoice_prefix
+                    ? `Invoice ${business.branding.invoice_prefix}${receipt.order_no}`
+                    : `Receipt — Order #${receipt.order_no}`}
+                </p>
                 <p className="mt-1 text-sm text-white/60">Status: <span className="font-semibold text-lime">{voided ? 'voided' : receipt.status}</span></p>
                 <div className="mt-4 space-y-2">
                   {receiptLines.map((l) => (
@@ -226,9 +340,13 @@ export default function Billing() {
                     <div className="flex justify-between text-warn"><span>Baaki (balance due)</span><span className="tnum">{fmtRs(Number(receipt.total) - Number(receipt.paid))}</span></div>
                   )}
                 </div>
+                {business.branding?.receipt_footer && (
+                  <p className="mt-4 border-t border-white/10 pt-3 text-center text-sm text-white/60">{business.branding.receipt_footer}</p>
+                )}
                 {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button onClick={newOrder} className="rounded-full bg-lime px-5 py-3 font-bold text-ink">New order</button>
+                  <button onClick={() => window.print()} className="rounded-full border border-white/20 px-5 py-3 font-semibold">Print receipt</button>
                   {!voided && (
                     <button onClick={voidReceipt} disabled={busy} className="rounded-full border border-bad/60 px-5 py-3 font-semibold text-bad disabled:opacity-50">
                       Void this order
@@ -292,7 +410,14 @@ export default function Billing() {
                       <label className="block text-xs font-semibold text-white/60">Table
                         <select value={tableId} onChange={(e) => setTableId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
                           <option value="">No table</option>
-                          {tables.map((t) => <option key={t.id} value={t.id}>{t.label} ({t.status})</option>)}
+                          {tables.map((t) => {
+                            const o = orderByTable[t.id]
+                            return (
+                              <option key={t.id} value={t.id}>
+                                {t.label}{o ? ` — Occupied · Order #${o.order_no} (${fmtRs(o.total)})` : ' (free)'}
+                              </option>
+                            )
+                          })}
                         </select>
                       </label>
                     )}
@@ -304,6 +429,14 @@ export default function Billing() {
                         {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                       </select>
                     </label>
+                    {method === 'udhaar' && (
+                      <label className="block text-xs font-semibold text-white/60">Customer (Udhaar ke liye zaroori)
+                        <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                          <option value="">Customer chunein…</option>
+                          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      </label>
+                    )}
                   </div>
 
                   <div className="mt-4 flex justify-between border-t border-white/10 pt-3 font-bold">
@@ -318,6 +451,77 @@ export default function Billing() {
                 </div>
               </div>
             )}
+
+            {/* Orders — recent orders for this business. An open order can
+                be settled (remaining balance) or voided right here; before
+                this list existed, open orders #1/#3 could not be voided
+                from the UI at all. */}
+            <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="font-display text-xl font-extrabold">Orders</h2>
+                <button onClick={refreshOrders} className="ml-auto rounded-full border border-white/20 px-4 py-1.5 text-sm font-semibold">Refresh</button>
+              </div>
+              {ordersMsg && <p className="mt-3 text-sm text-white/70">{ordersMsg}</p>}
+              {orders.length === 0 ? (
+                <p className="mt-4 text-sm text-white/50">Abhi koi order nahi hai.</p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {orders.map((o) => {
+                    const balance = Math.max(0, Number(o.total || 0) - Number(o.paid || 0))
+                    return (
+                      <div key={o.id} className="rounded-2xl bg-midnight-card p-4">
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                          <span className="font-bold">Order #{o.order_no}</span>
+                          <span className="text-white/50">{o.type}{o.waiter_name ? ` · ${o.waiter_name}` : ''}</span>
+                          <span className={`ml-auto rounded-full px-3 py-1 text-xs font-bold capitalize ${o.status === 'paid' ? 'bg-ok/15 text-ok' : o.status === 'voided' ? 'bg-white/10 text-white/60' : 'bg-warn/15 text-warn'}`}>{o.status}</span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-white/70">
+                          <span>Total <span className="tnum font-semibold text-white">{fmtRs(o.total)}</span></span>
+                          <span>Paid <span className="tnum font-semibold text-white">{fmtRs(o.paid)}</span></span>
+                          {balance > 0 && o.status !== 'voided' && (
+                            <span className="font-semibold text-warn">Baaki {fmtRs(balance)}</span>
+                          )}
+                          <span className="text-white/40">{new Date(o.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                        </div>
+                        {o.status !== 'voided' && (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {balance > 0 && (
+                              <button onClick={() => (settleId === o.id ? setSettleId(null) : openSettle(o))} disabled={settleBusy} className="rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
+                                {settleId === o.id ? 'Cancel' : 'Settle balance'}
+                              </button>
+                            )}
+                            <button onClick={() => voidOrderRow(o.id)} disabled={settleBusy} className="rounded-full border border-bad/60 px-4 py-2 text-sm font-semibold text-bad disabled:opacity-50">Void</button>
+                          </div>
+                        )}
+                        {settleId === o.id && (
+                          <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
+                            <label className="text-xs font-semibold text-white/60">Amount
+                              <input type="number" min="1" step="0.01" value={settleAmount} onChange={(e) => setSettleAmount(e.target.value)} className="mt-1 w-32 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none" />
+                            </label>
+                            <label className="text-xs font-semibold text-white/60">Method
+                              <select value={settleMethod} onChange={(e) => setSettleMethod(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                                {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                              </select>
+                            </label>
+                            {settleMethod === 'udhaar' && (
+                              <label className="text-xs font-semibold text-white/60">Customer
+                                <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                                  <option value="">Customer chunein…</option>
+                                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                </select>
+                              </label>
+                            )}
+                            <button onClick={() => settleOrderRow(o)} disabled={settleBusy} className="rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
+                              {settleBusy ? 'Saving…' : 'Record payment'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </>
         )}
         <p className="mt-6">

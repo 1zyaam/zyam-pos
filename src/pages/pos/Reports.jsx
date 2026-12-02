@@ -12,7 +12,7 @@ function todayStr() {
 }
 
 export default function Reports() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [from, setFrom] = useState(todayStr())
   const [to, setTo] = useState(todayStr())
   const [summary, setSummary] = useState(null)
@@ -111,7 +111,7 @@ export default function Reports() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Reports</h1>
         <p className="mt-1 text-white/60">Sale, profit, payment methods aur top items — sab live data se.</p>

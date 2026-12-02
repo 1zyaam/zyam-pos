@@ -9,7 +9,7 @@ import PosNav from '../../components/PosNav'
 const EMPTY_FORM = { name: '', category_id: '', price: '', cost: '', stock: '', low_stock_at: '', barcode: '' }
 
 export default function Inventory() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [search, setSearch] = useState('')
@@ -94,7 +94,7 @@ export default function Inventory() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Inventory</h1>
         <p className="mt-1 text-white/60">Products, stock aur low-stock alerts — sab live data se.</p>

@@ -8,7 +8,7 @@ import PosNav from '../../components/PosNav'
 // Tapping a table opens a billing draft for it (#/pos/billing?table=<id>).
 // PIN sessions: read-only view.
 export default function Tables() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [tables, setTables] = useState([])
   const [ordersByTable, setOrdersByTable] = useState({})
   const [err, setErr] = useState('')
@@ -52,7 +52,7 @@ export default function Tables() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Tables</h1>
         <p className="mt-1 text-white/60">

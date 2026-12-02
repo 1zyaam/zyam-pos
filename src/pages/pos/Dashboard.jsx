@@ -8,7 +8,7 @@ import PosNav from '../../components/PosNav'
 // today's sale + orders today come from orders, low stock from products,
 // pending orders from open orders. PIN sessions read pin_dashboard RPC data.
 export default function Dashboard() {
-  const { business, pinSession, pinKpis, loading, error } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, pinKpis, loading, error } = useBusiness()
   const [kpis, setKpis] = useState(null)
   const [kpiLoading, setKpiLoading] = useState(false)
   const [access, setAccess] = useState(null)
@@ -112,7 +112,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         {loading ? (
           <p className="text-white/60">Loading…</p>

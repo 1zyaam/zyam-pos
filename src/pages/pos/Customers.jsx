@@ -9,7 +9,7 @@ import PosNav from '../../components/PosNav'
 const EMPTY_FORM = { name: '', phone: '', area: '', notes: '' }
 
 export default function Customers() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [customers, setCustomers] = useState([])
   const [search, setSearch] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
@@ -106,7 +106,7 @@ export default function Customers() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Customers</h1>
         <p className="mt-1 text-white/60">Customer record, udhaar ledger aur loyalty points.</p>

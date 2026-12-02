@@ -34,7 +34,7 @@ function isActive(hash, href) {
   return hash.startsWith(href)
 }
 
-export default function PosNav({ business, pinSession }) {
+export default function PosNav({ business, businesses, onSwitchBusiness, pinSession }) {
   const [, setHash] = useState(window.location.hash || '#/pos')
 
   useEffect(() => {
@@ -61,6 +61,11 @@ export default function PosNav({ business, pinSession }) {
     window.location.hash = '#/login'
   }
 
+  // Business switcher — an owner with several businesses (e.g. Ali's Cafe
+  // + Bright Future School) picks which one this POS shows. The choice is
+  // persisted by useBusiness; the default is the oldest business.
+  const showSwitcher = !pinSession && Array.isArray(businesses) && businesses.length > 1
+
   const linkCls = (href) =>
     isActive(hash, href)
       ? 'shrink-0 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink'
@@ -78,6 +83,20 @@ export default function PosNav({ business, pinSession }) {
               {pinSession ? ' · PIN session (read-only billing)' : ''}
             </div>
           </div>
+          {showSwitcher && (
+            <label className="flex items-center gap-2 text-xs font-semibold text-white/60">
+              Business
+              <select
+                value={business?.id || ''}
+                onChange={(e) => onSwitchBusiness && onSwitchBusiness(e.target.value)}
+                className="max-w-44 rounded-full border border-white/20 bg-midnight-soft px-3 py-2 text-sm font-semibold text-white outline-none focus:border-lime/60"
+              >
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <button onClick={logout} className="ml-auto rounded-full border border-white/20 px-4 py-2 text-sm font-semibold hover:border-lime/60">
             Logout
           </button>

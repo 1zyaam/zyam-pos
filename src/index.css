@@ -60,3 +60,33 @@ html {
   background: var(--color-midnight);
   color: #fff;
 }
+
+/* Receipt printing — only the receipt (#print-area) prints, in black on
+   white, so the thermal/browser printout shows the business header,
+   invoice number, totals and footer instead of the whole dark app. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+  #print-area {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    background: #fff !important;
+    color: #000 !important;
+    border: none !important;
+    border-radius: 0 !important;
+  }
+  #print-area p,
+  #print-area span,
+  #print-area h2 {
+    color: #000 !important;
+  }
+  #print-area button {
+    display: none !important;
+  }
+}

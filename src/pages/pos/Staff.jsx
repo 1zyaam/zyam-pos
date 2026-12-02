@@ -10,7 +10,7 @@ import PosNav from '../../components/PosNav'
 const ROLES = ['owner', 'manager', 'cashier', 'kitchen']
 
 export default function Staff() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [staff, setStaff] = useState([])
   const [form, setForm] = useState({ name: '', role: 'cashier' })
   const [msg, setMsg] = useState('')
@@ -63,7 +63,7 @@ export default function Staff() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Staff</h1>
         <p className="mt-1 text-white/60">Staff accounts — Owner, Manager, Cashier, Kitchen. Waiter ka alag account nahi hota; waiter sirf order/table par naam hota hai.</p>

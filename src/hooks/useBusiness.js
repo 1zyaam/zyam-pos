@@ -1,12 +1,17 @@
 // useBusiness — resolves the current POS business from either an Authed
 // (email/password) session or a Quick-PIN session (sessionStorage).
-// Auth users: the businesses row is read directly (RLS owner policy).
+// Auth users: ALL of the owner's businesses are read (ordered by created_at
+// — deterministic, never a bare .limit(1) that flips between businesses),
+// and the owner picks one with the switcher in PosNav. The choice persists
+// in localStorage; the default is the oldest business (Ali's Cafe first).
 // PIN sessions: anon RLS denies the businesses row, so the business identity
 // comes from the session payload itself and KPIs come from the
 // pin_dashboard RPC (called with the stored PIN token).
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { pinDashboard, businessHeartbeat } from '../lib/api'
+
+const SELECTED_KEY = 'zyam_pos_business_id'
 
 // LIVE PRESENCE — while a business session is open, the POS app tells the
 // server it is alive every 60s (business_heartbeat RPC: one tiny UPDATE).
@@ -31,10 +36,23 @@ function useHeartbeat(businessId, pinSession) {
 
 export function useBusiness() {
   const [business, setBusiness] = useState(null)
+  const [businesses, setBusinesses] = useState([])
   const [pinSession, setPinSession] = useState(false)
   const [pinKpis, setPinKpis] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  function switchBusiness(id) {
+    if (!id) return
+    setBusinesses((list) => {
+      const next = list.find((b) => b.id === id)
+      if (next) {
+        try { localStorage.setItem(SELECTED_KEY, id) } catch { /* ignore */ }
+        setBusiness(next)
+      }
+      return list
+    })
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -47,10 +65,16 @@ export function useBusiness() {
             .from('businesses')
             .select('id, slug, name, mode, restaurant_system, phone, whatsapp, email, address, ntn_strn, branding, settings, status, trial_ends_at, subscription_ends_at')
             .eq('owner_id', user.id)
-            .limit(1)
+            .order('created_at', { ascending: true })
           if (err) throw err
           if (!cancelled) {
-            setBusiness(rows?.[0] ?? null)
+            const list = rows || []
+            setBusinesses(list)
+            let stored = null
+            try { stored = localStorage.getItem(SELECTED_KEY) } catch { /* ignore */ }
+            // Deterministic default: the stored choice if it is still one
+            // of the owner's businesses, else the oldest business.
+            setBusiness(list.find((b) => b.id === stored) || list[0] || null)
             setPinSession(false)
           }
           return
@@ -98,7 +122,7 @@ export function useBusiness() {
   // Live presence heartbeat (60s) once the business is known.
   useHeartbeat(business?.id, pinSession)
 
-  return { business, pinSession, pinKpis, loading, error }
+  return { business, businesses, switchBusiness, pinSession, pinKpis, loading, error }
 }
 
 export const fmtRs = (n) =>

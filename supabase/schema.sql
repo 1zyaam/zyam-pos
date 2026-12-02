@@ -845,7 +845,8 @@ $$;
 -- Client-sent prices/totals are NOT accepted (no such parameters exist).
 create or replace function public.place_order(
   p_business_id uuid, p_branch_id uuid, p_type text, p_table_id uuid,
-  p_items jsonb, p_payments jsonb, p_waiter text default null
+  p_items jsonb, p_payments jsonb, p_waiter text default null,
+  p_customer_id uuid default null, p_pay_full boolean default false
 ) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   acc jsonb := public.fn_check_access(p_business_id);
@@ -864,7 +865,9 @@ declare
   order_id uuid;
   order_no int;
   pay jsonb;
+  pay_amount numeric;
   ing record;
+  udhaar_total numeric := 0;
 begin
   if not (acc->>'allowed')::boolean then
     raise exception 'access_denied: %', acc->>'reason';
@@ -895,6 +898,8 @@ begin
   total := subtotal - discount + tax;
   if total < 0 then total := 0; end if;
 
+  -- FIX (004): qualify the aggregate — `max(order_no)` was ambiguous with
+  -- the declared variable `order_no` and every call failed with 42702.
   select coalesce(max(orders.order_no), 0) + 1 into order_no
   from public.orders where business_id = p_business_id;
 
@@ -923,18 +928,60 @@ begin
     end if;
   end loop;
 
+  -- Table is occupied from now on (waiter recorded with it).
+  if p_table_id is not null then
+    update public.pos_tables set status = 'occupied',
+      waiter_name = coalesce(p_waiter, waiter_name)
+      where id = p_table_id and business_id = p_business_id;
+  end if;
+
   -- Payments: whitelist only; paid status derives from these rows.
-  for pay in select * from jsonb_array_elements(coalesce(p_payments, '[]'::jsonb)) loop
+  -- FULL-PAYMENT (007): the client sends ONE payment with pay_full=true
+  -- and the server records it at the SERVER total. The client-side amount
+  -- is only a pre-tax estimate (no tax, no deal) and must never be stored
+  -- as the paid amount — that left every cash order "open" with Baaki.
+  if p_pay_full then
+    if jsonb_array_length(coalesce(p_payments, '[]'::jsonb)) < 1 then
+      raise exception 'invalid_payment_amount';
+    end if;
+    pay := p_payments->0;
     if (pay->>'method') not in ('cash','card','easypaisa','jazzcash','raast','udhaar','points') then
       raise exception 'invalid_payment_method';
     end if;
-    if (pay->>'amount')::numeric <= 0 then raise exception 'invalid_payment_amount'; end if;
     insert into public.payments (order_id, method, amount, reference)
-      values (order_id, pay->>'method', (pay->>'amount')::numeric, pay->>'reference');
-    paid := paid + (pay->>'amount')::numeric;
-  end loop;
+      values (order_id, pay->>'method', total, pay->>'reference');
+    paid := total;
+    if (pay->>'method') = 'udhaar' then udhaar_total := total; end if;
+  else
+    for pay in select * from jsonb_array_elements(coalesce(p_payments, '[]'::jsonb)) loop
+      if (pay->>'method') not in ('cash','card','easypaisa','jazzcash','raast','udhaar','points') then
+        raise exception 'invalid_payment_method';
+      end if;
+      if (pay->>'amount')::numeric <= 0 then raise exception 'invalid_payment_amount'; end if;
+      pay_amount := (pay->>'amount')::numeric;
+      insert into public.payments (order_id, method, amount, reference)
+        values (order_id, pay->>'method', pay_amount, pay->>'reference');
+      paid := paid + pay_amount;
+      if (pay->>'method') = 'udhaar' then udhaar_total := udhaar_total + pay_amount; end if;
+    end loop;
+  end if;
   if paid >= total then
     update public.orders set status = 'paid' where id = order_id;
+  end if;
+
+  -- Udhaar MUST belong to a customer: verify + write the ledger debit so
+  -- the customer's balance shows what they owe for this order.
+  if udhaar_total > 0 then
+    if p_customer_id is null then
+      raise exception 'udhaar_customer_required';
+    end if;
+    if not exists (select 1 from public.customers
+                   where id = p_customer_id and business_id = p_business_id) then
+      raise exception 'customer_not_found';
+    end if;
+    insert into public.customer_ledger (business_id, customer_id, order_id, kind, amount, note)
+      values (p_business_id, p_customer_id, order_id, 'debit', udhaar_total,
+              'Udhaar — Order #' || order_no);
   end if;
 
   -- KOT ticket for restaurant orders.
@@ -977,7 +1024,17 @@ begin
         where id = ing.ingredient_product_id and track_stock;
     end loop;
   end loop;
+  -- A voided order never happened: reverse its Udhaar ledger entry too.
+  delete from public.customer_ledger where order_id = p_order_id;
   update public.orders set status = 'voided' where id = p_order_id;
+  -- Free the table when nothing else open/paid remains on it.
+  if o.table_id is not null then
+    update public.pos_tables set status = 'free', waiter_name = null
+      where id = o.table_id
+        and not exists (select 1 from public.orders
+                        where table_id = o.table_id and status in ('open', 'paid')
+                          and id <> p_order_id);
+  end if;
   insert into public.activity_log (business_id, action, detail)
     values (o.business_id, 'order_voided', jsonb_build_object('order_id', p_order_id));
   return true;
@@ -986,7 +1043,8 @@ $$;
 
 -- RECORD PAYMENT — whitelist method; order flips to paid only from real rows.
 create or replace function public.record_payment(
-  p_order_id uuid, p_method text, p_amount numeric, p_reference text default null
+  p_order_id uuid, p_method text, p_amount numeric, p_reference text default null,
+  p_customer_id uuid default null
 ) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   o record;
@@ -1000,8 +1058,22 @@ begin
     raise exception 'invalid_payment_method';
   end if;
   if p_amount <= 0 then raise exception 'invalid_payment_amount'; end if;
+  if p_method = 'udhaar' then
+    if p_customer_id is null then
+      raise exception 'udhaar_customer_required';
+    end if;
+    if not exists (select 1 from public.customers
+                   where id = p_customer_id and business_id = o.business_id) then
+      raise exception 'customer_not_found';
+    end if;
+  end if;
   insert into public.payments (order_id, method, amount, reference)
     values (p_order_id, p_method, p_amount, p_reference);
+  if p_method = 'udhaar' then
+    insert into public.customer_ledger (business_id, customer_id, order_id, kind, amount, note)
+      values (o.business_id, p_customer_id, p_order_id, 'debit', p_amount,
+              'Udhaar — Order #' || o.order_no);
+  end if;
   select coalesce(sum(amount), 0) into paid from public.payments where order_id = p_order_id;
   if paid >= o.total then
     update public.orders set status = 'paid' where id = p_order_id;
@@ -1461,10 +1533,12 @@ begin
     'today_sale', coalesce((
       select sum(total) from public.orders
       where business_id = v_business_id and created_at >= date_trunc('day', now())
+        and status <> 'voided'
     ), 0),
     'orders_today', (
       select count(*) from public.orders
       where business_id = v_business_id and created_at >= date_trunc('day', now())
+        and status <> 'voided'
     ),
     'low_stock', coalesce((
       select jsonb_agg(name) from (
@@ -1724,7 +1798,8 @@ $$;
 
 create or replace function public.place_order(
   p_business_id uuid, p_branch_id uuid, p_type text, p_table_id uuid,
-  p_items jsonb, p_payments jsonb, p_waiter text default null
+  p_items jsonb, p_payments jsonb, p_waiter text default null,
+  p_customer_id uuid default null, p_pay_full boolean default false
 ) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   acc jsonb := public.fn_check_access(p_business_id);
@@ -1743,7 +1818,9 @@ declare
   order_id uuid;
   order_no int;
   pay jsonb;
+  pay_amount numeric;
   ing record;
+  udhaar_total numeric := 0;
 begin
   if not (acc->>'allowed')::boolean then
     raise exception 'access_denied: %', acc->>'reason';
@@ -1804,18 +1881,60 @@ begin
     end if;
   end loop;
 
+  -- Table is occupied from now on (waiter recorded with it).
+  if p_table_id is not null then
+    update public.pos_tables set status = 'occupied',
+      waiter_name = coalesce(p_waiter, waiter_name)
+      where id = p_table_id and business_id = p_business_id;
+  end if;
+
   -- Payments: whitelist only; paid status derives from these rows.
-  for pay in select * from jsonb_array_elements(coalesce(p_payments, '[]'::jsonb)) loop
+  -- FULL-PAYMENT (007): the client sends ONE payment with pay_full=true
+  -- and the server records it at the SERVER total. The client-side amount
+  -- is only a pre-tax estimate (no tax, no deal) and must never be stored
+  -- as the paid amount — that left every cash order "open" with Baaki.
+  if p_pay_full then
+    if jsonb_array_length(coalesce(p_payments, '[]'::jsonb)) < 1 then
+      raise exception 'invalid_payment_amount';
+    end if;
+    pay := p_payments->0;
     if (pay->>'method') not in ('cash','card','easypaisa','jazzcash','raast','udhaar','points') then
       raise exception 'invalid_payment_method';
     end if;
-    if (pay->>'amount')::numeric <= 0 then raise exception 'invalid_payment_amount'; end if;
     insert into public.payments (order_id, method, amount, reference)
-      values (order_id, pay->>'method', (pay->>'amount')::numeric, pay->>'reference');
-    paid := paid + (pay->>'amount')::numeric;
-  end loop;
+      values (order_id, pay->>'method', total, pay->>'reference');
+    paid := total;
+    if (pay->>'method') = 'udhaar' then udhaar_total := total; end if;
+  else
+    for pay in select * from jsonb_array_elements(coalesce(p_payments, '[]'::jsonb)) loop
+      if (pay->>'method') not in ('cash','card','easypaisa','jazzcash','raast','udhaar','points') then
+        raise exception 'invalid_payment_method';
+      end if;
+      if (pay->>'amount')::numeric <= 0 then raise exception 'invalid_payment_amount'; end if;
+      pay_amount := (pay->>'amount')::numeric;
+      insert into public.payments (order_id, method, amount, reference)
+        values (order_id, pay->>'method', pay_amount, pay->>'reference');
+      paid := paid + pay_amount;
+      if (pay->>'method') = 'udhaar' then udhaar_total := udhaar_total + pay_amount; end if;
+    end loop;
+  end if;
   if paid >= total then
     update public.orders set status = 'paid' where id = order_id;
+  end if;
+
+  -- Udhaar MUST belong to a customer: verify + write the ledger debit so
+  -- the customer's balance shows what they owe for this order.
+  if udhaar_total > 0 then
+    if p_customer_id is null then
+      raise exception 'udhaar_customer_required';
+    end if;
+    if not exists (select 1 from public.customers
+                   where id = p_customer_id and business_id = p_business_id) then
+      raise exception 'customer_not_found';
+    end if;
+    insert into public.customer_ledger (business_id, customer_id, order_id, kind, amount, note)
+      values (p_business_id, p_customer_id, order_id, 'debit', udhaar_total,
+              'Udhaar — Order #' || order_no);
   end if;
 
   -- KOT ticket for restaurant orders.

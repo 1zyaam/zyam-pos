@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { useBusiness } from '../../hooks/useBusiness'
+import PosNav from '../../components/PosNav'
 
 // School mode — Students (owner only).
-// Same business lookup as pos/Dashboard: Auth user -> businesses row where
-// owner_id = user.id. Demo school (Bright Future School) has owner_id NULL,
-// so it is NOT visible here — only on the public school site.
+// Business comes from the shared useBusiness hook (deterministic order +
+// PosNav switcher), so switching between Ali's Cafe and Bright Future
+// School shows this school's students — never a coin-flip .limit(1).
 const inputCls =
   'w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60'
 
@@ -23,8 +25,7 @@ const emptyForm = {
 }
 
 export default function Students() {
-  const [biz, setBiz] = useState(null)
-  const [noUser, setNoUser] = useState(false)
+  const { business: biz, businesses, switchBusiness, loading: bizLoading } = useBusiness()
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -32,24 +33,6 @@ export default function Students() {
   const [msg, setMsg] = useState('')
   const [saving, setSaving] = useState(false)
   const [showForm, setShowForm] = useState(false)
-
-  useEffect(() => {
-    supabase.auth.getUser().then(async ({ data }) => {
-      const user = data?.user
-      if (!user) {
-        setNoUser(true)
-        setLoading(false)
-        return
-      }
-      const { data: rows } = await supabase
-        .from('businesses')
-        .select('id, slug, name')
-        .eq('owner_id', user.id)
-        .limit(1)
-      if (rows?.[0]) setBiz(rows[0])
-      else setLoading(false)
-    })
-  }, [])
 
   useEffect(() => {
     if (!biz) return
@@ -117,7 +100,7 @@ export default function Students() {
     loadStudents(biz.id)
   }
 
-  if (noUser || (!biz && !loading)) {
+  if (!biz && !bizLoading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Students</h1>
@@ -133,7 +116,9 @@ export default function Students() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className="min-h-screen">
+      <PosNav business={biz} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={false} />
+      <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl font-extrabold">Students — {biz?.name || ''}</h1>
@@ -232,6 +217,7 @@ export default function Students() {
       <a href="#/pos/dashboard" className="mt-4 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">
         Back to dashboard
       </a>
+    </div>
     </div>
   )
 }

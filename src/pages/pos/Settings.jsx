@@ -20,7 +20,7 @@ const FLAG_LABELS = {
 }
 
 export default function Settings() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [profile, setProfile] = useState({ name: '', phone: '', whatsapp: '', email: '', address: '', ntn_strn: '' })
   const [branding, setBranding] = useState({ receipt_footer: '', invoice_prefix: '', currency: 'Rs', tax_rate: 5 })
   const [taxOff, setTaxOff] = useState(false)
@@ -42,7 +42,12 @@ export default function Settings() {
       ntn_strn: business.ntn_strn || '',
     })
     const b = business.branding || {}
-    const tax = b.tax_rate == null ? 5 : Number(b.tax_rate)
+    // GST field is PERCENT in this form (5 = 5%); the DB stores the
+    // fraction (0.05). Storing the raw field value broke tax: typing 5
+    // saved 5 = 500%, and 0.05 was rejected by the step-0.5 input. A
+    // legacy value > 1 is already a percent, so show it as-is.
+    const storedTax = b.tax_rate == null ? 0.05 : Number(b.tax_rate)
+    const tax = storedTax > 1 ? storedTax : storedTax * 100
     setBranding({
       receipt_footer: b.receipt_footer || '',
       invoice_prefix: b.invoice_prefix || '',
@@ -62,7 +67,8 @@ export default function Settings() {
     e.preventDefault()
     if (!business?.id || pinSession) return
     if (!profile.name.trim()) return setMsg('Business ka naam lazmi hai.')
-    const tax = taxOff ? 0 : Math.min(40, Math.max(0, Number(branding.tax_rate) || 0))
+    // Save percent as a fraction: 5 (%) -> 0.05 in branding.tax_rate.
+    const tax = taxOff ? 0 : Math.min(40, Math.max(0, Number(branding.tax_rate) || 0)) / 100
     setBusy(true)
     setMsg('')
     try {
@@ -102,7 +108,7 @@ export default function Settings() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Settings</h1>
         <p className="mt-1 text-white/60">Business profile, branding, GST, features aur printer.</p>
@@ -163,7 +169,7 @@ export default function Settings() {
 
               <div className="rounded-2xl bg-midnight-card p-4">
                 <h2 className="font-bold">GST / Tax rate</h2>
-                <p className="mt-1 text-xs text-white/50">Yehi rate place_order har bill par lagata hai (branding.tax_rate).</p>
+                <p className="mt-1 text-xs text-white/50">Yehi rate place_order har bill par lagata hai (branding.tax_rate, fraction mein save hota hai). Field mein percent likhein — 5 ka matlab 5% hai.</p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={taxOff} onChange={(e) => setTaxOff(e.target.checked)} className="h-4 w-4 accent-lime" />

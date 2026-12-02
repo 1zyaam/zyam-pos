@@ -30,7 +30,7 @@ function dealValueLabel(d) {
 }
 
 export default function Deals() {
-  const { business, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [deals, setDeals] = useState([])
   const [form, setForm] = useState(EMPTY_FORM)
   const [msg, setMsg] = useState('')
@@ -94,7 +94,7 @@ export default function Deals() {
 
   return (
     <div className="min-h-screen">
-      <PosNav business={business} pinSession={pinSession} />
+      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">Deals</h1>
         <p className="mt-1 text-white/60">Sirf best single deal hi har order par lagti hai — deals kabhi stack nahi hoti (server rule).</p>
