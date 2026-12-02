@@ -17,6 +17,7 @@ const POS_TABS = [
   { key: 'staff', label: 'Staff', href: '#/pos/staff', feature: 'staff' },
   { key: 'deals', label: 'Deals', href: '#/pos/deals', feature: 'deals' },
   { key: 'reports', label: 'Reports', href: '#/pos/reports', feature: 'reports' },
+  { key: 'accounts', label: 'Accounts', href: '#/pos/accounts', feature: 'accounts' },
   { key: 'settings', label: 'Settings', href: '#/pos/settings', feature: null },
 ]
 
@@ -26,6 +27,7 @@ const SCHOOL_TABS = [
   { key: 'fees', label: 'Fees', href: '#/pos/fees', feature: null },
   { key: 'teachers', label: 'Teachers', href: '#/pos/teachers', feature: null },
   { key: 'reports', label: 'Reports', href: '#/pos/reports', feature: 'reports' },
+  { key: 'accounts', label: 'Accounts', href: '#/pos/accounts', feature: 'accounts' },
   { key: 'settings', label: 'Settings', href: '#/pos/settings', feature: null },
 ]
 

@@ -14,6 +14,7 @@ import Customers from './pages/pos/Customers.jsx'
 import Staff from './pages/pos/Staff.jsx'
 import Deals from './pages/pos/Deals.jsx'
 import Reports from './pages/pos/Reports.jsx'
+import Accounts from './pages/pos/Accounts.jsx'
 import Settings from './pages/pos/Settings.jsx'
 import Students from './pages/school/Students.jsx'
 import Fees from './pages/school/Fees.jsx'
@@ -24,7 +25,7 @@ import { isBackendConfigured } from './lib/supabase'
 // Zyam POS — hash routing: / = landing, #/signup, #/login, #/pin/<slug>,
 // #/s/<slug> (public school website), #/apply/<slug> (public admission),
 // #/pos (+ /billing /tables /kot /inventory /customers /staff /deals
-// /reports /settings /students /fees /teachers), #admin.
+// /reports /accounts /settings /students /fees /teachers), #admin.
 // Admin opens ONLY via #admin (no button anywhere — Zyam's rule).
 function route() {
   const hash = window.location.hash || '#/'
@@ -42,6 +43,7 @@ function route() {
   if (hash.startsWith('#/pos/staff')) return 'staff'
   if (hash.startsWith('#/pos/deals')) return 'deals'
   if (hash.startsWith('#/pos/reports')) return 'reports'
+  if (hash.startsWith('#/pos/accounts')) return 'accounts'
   if (hash.startsWith('#/pos/settings')) return 'settings'
   if (hash.startsWith('#/pos/students')) return 'students'
   if (hash.startsWith('#/pos/fees')) return 'fees'
@@ -82,6 +84,7 @@ export default function App() {
       {page === 'staff' && <Staff />}
       {page === 'deals' && <Deals />}
       {page === 'reports' && <Reports />}
+      {page === 'accounts' && <Accounts />}
       {page === 'settings' && <Settings />}
       {page === 'students' && <Students />}
       {page === 'fees' && <Fees />}

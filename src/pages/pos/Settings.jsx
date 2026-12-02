@@ -13,7 +13,7 @@ import PosNav from '../../components/PosNav'
 const FLAG_LABELS = {
   billing: 'Billing', kot: 'KOT', tables: 'Tables', inventory: 'Inventory',
   customers: 'Customers', udhaar: 'Udhaar ledger', loyalty: 'Loyalty',
-  deals: 'Deals', staff: 'Staff', reports: 'Reports',
+  deals: 'Deals', staff: 'Staff', reports: 'Reports', accounts: 'Chart of Accounts',
   appointments: 'Appointments', leads: 'Leads', whatsapp_orders: 'WhatsApp orders',
   multi_branch: 'Multi-branch', printer: 'Printer', website: 'Free website',
   ai_assistant: 'AI assistant',

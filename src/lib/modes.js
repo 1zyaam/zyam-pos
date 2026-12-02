@@ -48,6 +48,7 @@ export const FEATURE_FLAGS = [
   'deals',
   'staff',
   'reports',
+  'accounts',
   'appointments',
   'leads',
   'whatsapp_orders',

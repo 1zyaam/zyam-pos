@@ -107,3 +107,8 @@ export const submitAdmissionBySlug = (args) => callFn('submit_admission_by_slug'
 // updates paid/balance/status and records the collection. Never trust a
 // client-computed balance.
 export const recordFeeCollection = (args) => callFn('record_fee_collection', args)
+
+// Chart of accounts (migration 008) — double-entry journal. The server
+// re-validates balance; the UI also checks debits = credits before saving.
+export const postJournalEntry = (args) => callFn('post_journal_entry', args)
+export const seedChartOfAccounts = (businessId) => callFn('seed_chart_of_accounts', { p_business_id: businessId })
