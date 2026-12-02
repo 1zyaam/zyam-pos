@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Component, Suspense, lazy, useEffect, useState } from 'react'
 import Landing from './pages/Landing.jsx'
 import Signup from './pages/Signup.jsx'
 import Login from './pages/Login.jsx'
@@ -72,6 +72,42 @@ function Loading() {
   )
 }
 
+// A lazy chunk that fails to download (flaky/slow connection) used to leave
+// the app stuck on Loading… forever — Suspense never catches it. The
+// boundary turns that into a visible error + Reload instead.
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-midnight px-4 text-center text-white">
+          <div className="font-display text-2xl font-extrabold tracking-tight">
+            ZYAM <span className="text-lime">POS</span>
+          </div>
+          <p className="mt-3 text-sm text-white/70">
+            Page load nahi ho saka — connection slow ho sakti hai. Dobara try karein.
+          </p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-5 rounded-full bg-lime px-5 py-3 font-bold text-ink"
+          >
+            Reload karein
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function App() {
   const [page, setPage] = useState(route())
 
@@ -93,25 +129,27 @@ export default function App() {
       {page === 'signup' && <Signup />}
       {page === 'login' && <Login />}
       {page === 'pin' && <PinLogin />}
-      <Suspense fallback={<Loading />}>
-        {page === 'school-site' && <SchoolSite />}
-        {page === 'apply' && <AdmissionForm />}
-        {page === 'pos' && <Dashboard />}
-        {page === 'billing' && <Billing />}
-        {page === 'tables' && <Tables />}
-        {page === 'kot' && <Kot />}
-        {page === 'inventory' && <Inventory />}
-        {page === 'customers' && <Customers />}
-        {page === 'staff' && <Staff />}
-        {page === 'deals' && <Deals />}
-        {page === 'reports' && <Reports />}
-        {page === 'accounts' && <Accounts />}
-        {page === 'settings' && <Settings />}
-        {page === 'students' && <Students />}
-        {page === 'fees' && <Fees />}
-        {page === 'teachers' && <Teachers />}
-        {page === 'admin' && <Admin />}
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          {page === 'school-site' && <SchoolSite />}
+          {page === 'apply' && <AdmissionForm />}
+          {page === 'pos' && <Dashboard />}
+          {page === 'billing' && <Billing />}
+          {page === 'tables' && <Tables />}
+          {page === 'kot' && <Kot />}
+          {page === 'inventory' && <Inventory />}
+          {page === 'customers' && <Customers />}
+          {page === 'staff' && <Staff />}
+          {page === 'deals' && <Deals />}
+          {page === 'reports' && <Reports />}
+          {page === 'accounts' && <Accounts />}
+          {page === 'settings' && <Settings />}
+          {page === 'students' && <Students />}
+          {page === 'fees' && <Fees />}
+          {page === 'teachers' && <Teachers />}
+          {page === 'admin' && <Admin />}
+        </Suspense>
+      </ErrorBoundary>
     </div>
   )
 }

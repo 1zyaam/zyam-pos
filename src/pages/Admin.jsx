@@ -73,7 +73,7 @@ function statusBadge(status) {
 
 function isSessionExpired(err) {
   const msg = String(err?.message || err || '').toLowerCase()
-  return msg.includes('expired') || msg.includes('invalid token') || msg.includes('session') || msg.includes('unauthor')
+  return /admin session expired|invalid token|session expired/.test(msg)
 }
 
 function flagLabel(flag) {
@@ -308,6 +308,10 @@ export default function Admin() {
 
   const [stats, setStats] = useState(null)
   const [statsError, setStatsError] = useState('')
+  const [statsLoading, setStatsLoading] = useState(false)
+  // Guards the detail race: rapid clicks on two clients must not let the
+  // slower response overwrite the newer detail.
+  const detailReq = useRef(0)
 
   const [selectedId, setSelectedId] = useState(null)
   const [detail, setDetail] = useState(null)
@@ -370,6 +374,7 @@ export default function Admin() {
   }
 
   async function loadStats(tok) {
+    setStatsLoading(true)
     try {
       const data = await withTimeout(adminStats(tok), 'Loading stats')
       setStats(data || null)
@@ -379,6 +384,8 @@ export default function Admin() {
       // stats below keep working. Never crash the panel over this.
       setStats(null)
       setStatsError(err.message || 'Stats unavailable.')
+    } finally {
+      setStatsLoading(false)
     }
   }
 
@@ -410,9 +417,11 @@ export default function Admin() {
 
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
     if (!isBackendConfigured) return setMsg('Backend not configured yet — see README.md § Deploy.')
+    setBusy('login')
     try {
-      const res = await adminLogin(username, password)
+      const res = await withTimeout(adminLogin(username, password), 'Admin login')
       if (res?.ok) {
         sessionStorage.setItem(TOKEN_KEY, res.token)
         setToken(res.token)
@@ -425,6 +434,8 @@ export default function Admin() {
       }
     } catch (err) {
       setMsg(err.message)
+    } finally {
+      setBusy('')
     }
   }
 
@@ -461,12 +472,15 @@ export default function Admin() {
     setShowAllActivity(false)
     setAllActivity([])
     setDetailLoading(true)
+    const myReq = ++detailReq.current
     try {
-      const data = await adminBusinessDetail(token, businessId)
+      const data = await withTimeout(adminBusinessDetail(token, businessId), 'Loading client details')
+      if (myReq !== detailReq.current) return
       setDetail(data || null)
       setSubEndsAt(data?.business?.subscription_ends_at ? String(data.business.subscription_ends_at).slice(0, 10) : '')
       setSubStatus('')
     } catch (err) {
+      if (myReq !== detailReq.current) return
       if (isSessionExpired(err)) {
         logout()
         setMsg('Session expired — please log in again.')
@@ -474,14 +488,14 @@ export default function Admin() {
         setDetailError(err.message || 'Could not load this client. Please try again.')
       }
     } finally {
-      setDetailLoading(false)
+      if (myReq === detailReq.current) setDetailLoading(false)
     }
   }
 
   async function refreshDetailAndList() {
     if (selectedId) {
       try {
-        const data = await adminBusinessDetail(token, selectedId)
+        const data = await withTimeout(adminBusinessDetail(token, selectedId), 'Loading client details')
         setDetail(data || null)
       } catch (err) {
         if (isSessionExpired(err)) {
@@ -496,10 +510,13 @@ export default function Admin() {
 
   async function handleAccess(status, label) {
     if (!selectedId) return
+    // Freeze / Suspend is one click away from locking a paying client —
+    // confirm first. Freeze never deletes data.
+    if ((status === 'frozen' || status === 'suspended') && !window.confirm(`${label} "${selected?.name || 'this client'}"? Data delete nahi hoga — sirf access band hoga.`)) return
     setBusy(`access:${status}`)
     setActionMsg('')
     try {
-      await adminSetBusinessAccess(token, selectedId, status)
+      await withTimeout(adminSetBusinessAccess(token, selectedId, status), 'Changing access')
       setActionMsg(`${label} done — status is now "${status}".`)
       await refreshDetailAndList()
     } catch (err) {
@@ -520,7 +537,7 @@ export default function Admin() {
     setBusy('subscription')
     setActionMsg('')
     try {
-      await adminSetSubscription(token, selectedId, subEndsAt || null, subStatus || null)
+      await withTimeout(adminSetSubscription(token, selectedId, subEndsAt || null, subStatus || null), 'Saving subscription')
       setActionMsg('Subscription saved.')
       await refreshDetailAndList()
     } catch (err) {
@@ -550,7 +567,7 @@ export default function Admin() {
     setBusy(`toggle:${flag}`)
     setActionMsg('')
     try {
-      await adminUpdateBusinessSettings(token, detail.business.id, { features: { [flag]: value } })
+      await withTimeout(adminUpdateBusinessSettings(token, detail.business.id, { features: { [flag]: value } }), 'Saving feature')
       setActionMsg(`"${flagLabel(flag)}" turned ${value ? 'on' : 'off'} for this client.`)
     } catch (err) {
       setDetail({
@@ -577,7 +594,7 @@ export default function Admin() {
     setBusy('reset-password')
     setResetMsg('')
     try {
-      const res = await adminResetClientPassword(email)
+      const res = await withTimeout(adminResetClientPassword(email), 'Sending reset email')
       if (res?.error) throw new Error(res.error.message)
       setResetMsg(`Password reset email sent to ${email}. The client picks a new password from the link in that email.`)
     } catch (err) {
@@ -596,7 +613,7 @@ export default function Admin() {
     setCredMsg('')
     setShownPassword(null)
     try {
-      const res = await adminSetClientPassword(token, selectedId, newPassword)
+      const res = await withTimeout(adminSetClientPassword(token, selectedId, newPassword), 'Setting password')
       if (res?.ok) {
         setShownPassword({ email: res.email || detail?.business?.email || '', value: newPassword })
         setCredMsg(`Password set for ${res.email || detail?.business?.email || 'this client'}. Copy it now — it will not be shown again.`)
@@ -628,7 +645,7 @@ export default function Admin() {
     setCredMsg('')
     setShownPin(null)
     try {
-      const res = await adminSetPin(token, selectedId, newPin)
+      const res = await withTimeout(adminSetPin(token, selectedId, newPin), 'Setting PIN')
       if (res?.ok) {
         setShownPin({ slug: res.slug || detail?.business?.slug || '', value: newPin })
         setCredMsg(`PIN set for ${detail?.business?.name || 'this client'}. Copy it now — it will not be shown again.`)
@@ -655,7 +672,7 @@ export default function Admin() {
     setBusy('login-as-client')
     setCredMsg('')
     try {
-      const res = await adminLoginAsClient(token, selectedId)
+      const res = await withTimeout(adminLoginAsClient(token, selectedId), 'Creating login link')
       if (res?.action_link) {
         window.open(res.action_link, '_blank', 'noopener')
         setCredMsg(`Signed in as ${res.email || detail?.business?.name || 'client'} in a new tab.`)
@@ -685,7 +702,7 @@ export default function Admin() {
     setAllActivityLoading(true)
     setAllActivityError('')
     try {
-      const data = await adminListActivity(token, null, 50)
+      const data = await withTimeout(adminListActivity(token, null, 50), 'Loading activity')
       setAllActivity(Array.isArray(data) ? data : [])
     } catch (err) {
       if (isSessionExpired(err)) {
@@ -704,6 +721,16 @@ export default function Admin() {
     if (!showAllActivity) await toggleAllActivity()
   }
 
+  // The Activity tab used to show "No activity recorded yet" when reached
+  // from the top nav / icon rail — only the dashboard's "View activity"
+  // button ever loaded the data. Load it whenever the tab opens.
+  useEffect(() => {
+    if (tab === 'activity' && token && !showAllActivity && allActivity.length === 0 && !allActivityLoading) {
+      toggleAllActivity()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
   // List-derived stats (always available) + RPC stats when migration 005 is live.
   const listStats = {
     total: businesses.length,
@@ -712,21 +739,28 @@ export default function Admin() {
     frozen: businesses.filter((b) => b.status === 'frozen' || b.status === 'suspended').length,
     online: businesses.filter((b) => isOnline(b.last_seen_at)).length,
   }
+  // Money figures are null (not 0) while stats are unknown — a 0 shown
+  // during loading or after a failed stats call reads as "no revenue".
+  // Render sites show '…' for null.
   const totals = stats?.totals || {
     total_clients: listStats.total,
     trial: listStats.trial,
     active: listStats.active,
     frozen: listStats.frozen,
     online_now: listStats.online,
-    total_orders: 0,
-    total_revenue: 0,
-    revenue_this_month: 0,
-    new_clients_30d: 0,
+    total_orders: null,
+    total_revenue: null,
+    revenue_this_month: null,
+    new_clients_30d: null,
   }
 
   // While the first load is still pending, show "…" — never 0. A zero shown
-  // during loading reads as "no data" and hides a stalled load.
-  const initialLoading = listLoading && businesses.length === 0 && stats === null
+  // during loading reads as "no data" and hides a stalled load. Note the
+  // stats half: the list usually resolves before stats, so gating only on
+  // listLoading let the money cards flash 0 while stats were still in
+  // flight — stats === null && statsLoading covers that window.
+  const initialLoading = (listLoading && businesses.length === 0) || (stats === null && statsLoading)
+  const statsTimedOut = statsError.toLowerCase().includes('timed out')
 
   const filtered = (() => {
     const q = search.trim().toLowerCase()
@@ -782,7 +816,7 @@ export default function Admin() {
                 <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">Admin password</span>
                 <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Admin password" className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none transition placeholder:text-white/30 focus:border-lime/60 focus:bg-white/[0.07]" />
               </label>
-              <button className="w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98]">Log in as admin →</button>
+              <button disabled={busy !== ''} className="w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50">{busy === 'login' ? 'Logging in…' : 'Log in as admin →'}</button>
             </form>
 
             {msg && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{msg}</p>}
@@ -796,9 +830,8 @@ export default function Admin() {
   // ---------- Logged-in state: Quixotic-light dashboard ----------
   const accessButtons = [
     { status: 'trial', label: 'Set Trial' },
-    { status: 'active', label: 'Activate' },
+    { status: 'active', label: 'Activate / Unfreeze' },
     { status: 'frozen', label: 'Freeze' },
-    { status: 'active', label: 'Unfreeze' },
     { status: 'suspended', label: 'Suspend' },
   ]
 
@@ -933,7 +966,10 @@ export default function Admin() {
 
               {statsError && (
                 <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  Charts need migration 005 run live in Supabase — client list and controls below still work. ({statsError})
+                  {statsTimedOut
+                    ? 'Stats timed out — check your connection and press Refresh. Client list and controls below still work.'
+                    : 'Charts need migration 005 run live in Supabase — client list and controls below still work.'}{' '}
+                  ({statsError})
                 </p>
               )}
 
@@ -945,7 +981,7 @@ export default function Admin() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-wider text-emerald-100">This month</p>
-                        <p className="mt-1 text-3xl font-extrabold tnum">{initialLoading ? '…' : fmtRs(totals.revenue_this_month)}</p>
+                        <p className="mt-1 text-3xl font-extrabold tnum">{totals.revenue_this_month == null ? '…' : fmtRs(totals.revenue_this_month)}</p>
                         <p className="mt-1 text-sm text-emerald-100">Revenue · all clients</p>
                       </div>
                       <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold">LIVE</span>
@@ -954,13 +990,13 @@ export default function Admin() {
                       <div className="rounded-2xl bg-white/10 p-3">
                         <p className="text-xs font-semibold text-emerald-100">Total orders</p>
                         <p className="mt-0.5 text-xl font-extrabold tnum">
-                          {initialLoading ? '…' : <CountUp value={totals.total_orders} />}
+                          {totals.total_orders == null ? '…' : <CountUp value={totals.total_orders} />}
                         </p>
                       </div>
                       <div className="rounded-2xl bg-white/10 p-3">
                         <p className="text-xs font-semibold text-emerald-100">New clients · 30d</p>
                         <p className="mt-0.5 text-xl font-extrabold tnum">
-                          {initialLoading ? '…' : <CountUp value={totals.new_clients_30d} />}
+                          {totals.new_clients_30d == null ? '…' : <CountUp value={totals.new_clients_30d} />}
                         </p>
                       </div>
                     </div>
@@ -974,7 +1010,11 @@ export default function Admin() {
                       </div>
                       <button onClick={() => setTab('reports')} className="text-xs font-bold text-emerald-700 hover:underline">Reports →</button>
                     </div>
-                    {recentPayments.length === 0 ? (
+                    {stats === null ? (
+                      <p className="mt-4 text-sm text-stone-500">
+                        {statsLoading ? 'Loading…' : 'Stats unavailable — see the note above.'}
+                      </p>
+                    ) : recentPayments.length === 0 ? (
                       <p className="mt-4 text-sm text-stone-500">No payments recorded yet.</p>
                     ) : (
                       <ul className="mt-4 space-y-3">
@@ -1023,7 +1063,13 @@ export default function Admin() {
                       </div>
                     </div>
                     {revenueMonths.length === 0 ? (
-                      <p className="mt-4 text-sm text-stone-500">No revenue data yet — charts appear after migration 005 runs live.</p>
+                      <p className="mt-4 text-sm text-stone-500">
+                        {stats === null
+                          ? statsTimedOut
+                            ? 'Stats timed out — check your connection and press Refresh.'
+                            : 'No revenue data yet — charts appear after migration 005 runs live.'
+                          : 'No revenue data yet.'}
+                      </p>
                     ) : (
                       <div className="mt-4">
                         <BarChart months={revenueMonths} mode={chartMode} />
@@ -1066,7 +1112,7 @@ export default function Admin() {
                       <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">All clients</span>
                     </div>
                     <p className="mt-2 text-3xl font-extrabold text-stone-900 tnum">
-                      {initialLoading ? '…' : <CountUp value={totals.total_revenue} prefix="Rs " decimals={2} />}
+                      {totals.total_revenue == null ? '…' : <CountUp value={totals.total_revenue} prefix="Rs " decimals={2} />}
                     </p>
                     {revenueMonths.length > 0 && (
                       <div className="mt-3">
@@ -1248,7 +1294,12 @@ export default function Admin() {
                     </div>
                   )}
 
-                  {selected && !detailLoading && (
+                  {/* Detail sections render only when the detail RPC
+                      actually returned — the list row has no settings, so
+                      the old fallback rendered all 18 toggles OFF and dead
+                      when the detail call failed. On failure only the error
+                      banner + Retry above shows. */}
+                  {detail?.business && !detailLoading && (
                     <div className="mt-4 space-y-4">
                       {/* Business info + counts */}
                       <section className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
@@ -1313,7 +1364,7 @@ export default function Admin() {
                                   : 'bg-emerald-600 text-white hover:bg-emerald-500'
                               }`}
                             >
-                              {busy === `access:${btn.status}` && btn.label !== 'Unfreeze' ? 'Saving…' : btn.label}
+                              {busy === `access:${btn.status}` ? 'Saving…' : btn.label}
                             </button>
                           ))}
                         </div>
@@ -1575,25 +1626,28 @@ export default function Admin() {
               </div>
               {!stats ? (
                 <p className="rounded-3xl border border-amber-200 bg-amber-50 px-4 py-6 text-sm text-amber-800 shadow-sm">
-                  Reports need migration 005 run live in Supabase. ({statsError || 'Stats unavailable.'})
+                  {statsTimedOut
+                    ? 'Reports timed out — check your connection and press Refresh.'
+                    : 'Reports need migration 005 run live in Supabase.'}{' '}
+                  ({statsError || 'Stats unavailable.'})
                 </p>
               ) : (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
                       <p className="text-xs font-bold uppercase tracking-wider text-stone-400">Total revenue</p>
-                      <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">{fmtRs(totals.total_revenue)}</p>
+                      <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">{totals.total_revenue == null ? '…' : fmtRs(totals.total_revenue)}</p>
                       <p className="mt-1 text-xs text-stone-400">All time · paid orders</p>
                     </div>
                     <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
                       <p className="text-xs font-bold uppercase tracking-wider text-stone-400">This month</p>
-                      <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">{fmtRs(totals.revenue_this_month)}</p>
+                      <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">{totals.revenue_this_month == null ? '…' : fmtRs(totals.revenue_this_month)}</p>
                       <p className="mt-1 text-xs text-stone-400">{new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</p>
                     </div>
                     <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
                       <p className="text-xs font-bold uppercase tracking-wider text-stone-400">Total orders</p>
                       <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">
-                        <CountUp value={totals.total_orders} />
+                        {totals.total_orders == null ? '…' : <CountUp value={totals.total_orders} />}
                       </p>
                       <p className="mt-1 text-xs text-stone-400">All clients combined</p>
                     </div>
@@ -1732,8 +1786,9 @@ export default function Admin() {
                 <h2 className="text-base font-extrabold">Client password &amp; login-as-client</h2>
                 {stats === null ? (
                   <p className="mt-3 text-sm text-stone-600">
-                    Status unknown — run migration 005 live in Supabase to check. Until then, setting a
-                    client password or logging in as a client will show an error.
+                    {statsTimedOut
+                      ? 'Status unknown — stats timed out. Check your connection and press Refresh; until stats load, setting a client password or logging in as a client may still work, but errors will show.'
+                      : 'Status unknown — run migration 005 live in Supabase to check. Until then, setting a client password or logging in as a client will show an error.'}
                   </p>
                 ) : stats.auth_admin_configured ? (
                   <p className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">

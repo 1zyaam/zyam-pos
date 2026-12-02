@@ -46,6 +46,12 @@ export function useBusiness() {
   // The Dashboard uses this to show "Complete your setup" instead of the
   // generic "Login karein" card.
   const [authed, setAuthed] = useState(false)
+  // Re-run the load (e.g. after Settings saves, so PosNav sees the new
+  // feature toggles immediately instead of after a reload).
+  const [reloadTick, setReloadTick] = useState(0)
+  function refetch() {
+    setReloadTick((t) => t + 1)
+  }
 
   function switchBusiness(id) {
     if (!id) return
@@ -62,6 +68,8 @@ export function useBusiness() {
   useEffect(() => {
     let cancelled = false
     async function load() {
+      setLoading(true)
+      setError('')
       try {
         const { data } = await supabase.auth.getUser()
         const user = data?.user
@@ -82,6 +90,7 @@ export function useBusiness() {
             // of the owner's businesses, else the oldest business.
             setBusiness(list.find((b) => b.id === stored) || list[0] || null)
             setPinSession(false)
+            setError('')
           }
           return
         }
@@ -101,6 +110,7 @@ export function useBusiness() {
                 settings: {},
               })
               setPinSession(true)
+              setError('')
             }
             // PIN dashboard KPIs (migration 003). If the call fails the
             // Dashboard shows a "login with email" note instead.
@@ -114,21 +124,37 @@ export function useBusiness() {
             return
           }
         }
-        if (!cancelled) setBusiness(null)
+        if (!cancelled) {
+          setBusiness(null)
+          setError('')
+        }
       } catch (e) {
         if (!cancelled) setError(e.message || 'Business load nahi ho saka.')
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
-    load()
-    return () => { cancelled = true }
-  }, [])
+    // Slow connections used to leave this load pending forever — the POS
+    // then sat on "Loading…" with no error and no retry. Race the whole
+    // load against 15s so a stall becomes a visible error + Retry.
+    let timer = null
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('LOAD_TIMEOUT')), 15000)
+    })
+    Promise.race([load(), timeout]).catch((e) => {
+      if (cancelled) return
+      if (e?.message === 'LOAD_TIMEOUT') {
+        setError('Business load timed out — connection slow hai. Dobara try karein.')
+        setLoading(false)
+      }
+    }).finally(() => clearTimeout(timer))
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [reloadTick])
 
   // Live presence heartbeat (60s) once the business is known.
   useHeartbeat(business?.id, pinSession)
 
-  return { business, businesses, switchBusiness, pinSession, pinKpis, loading, error, authed }
+  return { business, businesses, switchBusiness, refetch, pinSession, pinKpis, loading, error, authed }
 }
 
 export const fmtRs = (n) =>

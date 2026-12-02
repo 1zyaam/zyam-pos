@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
-import { ensureBusiness } from '../lib/api'
+import { ensureBusiness, withTimeout } from '../lib/api'
 import { MODES } from '../lib/modes'
 
 // Signup — creates the Supabase Auth user; the BUSINESSES row is created
@@ -21,6 +21,7 @@ export default function Signup() {
   const [msg, setMsg] = useState('')
   const [alreadyRegistered, setAlreadyRegistered] = useState(false)
   const [quickSlug, setQuickSlug] = useState('')
+  const [busy, setBusy] = useState(false)
 
   function slugify(name) {
     const s = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
@@ -29,21 +30,28 @@ export default function Signup() {
 
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
     if (!isBackendConfigured) return setMsg('Backend not configured yet — see README.md § Deploy.')
+    setBusy(true)
     setAlreadyRegistered(false)
     setQuickSlug('')
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { business_name: businessName, mode } },
-    })
-    if (error) {
-      if (error.message.toLowerCase().includes('already registered')) {
-        setAlreadyRegistered(true)
-        return setMsg('Is email par account pehle se bana hua hai — please log in karein.')
+    setMsg('')
+    try {
+      const { data, error } = await withTimeout(
+        supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { business_name: businessName, mode } },
+        }),
+        'Signup',
+      )
+      if (error) {
+        if (error.message.toLowerCase().includes('already registered')) {
+          setAlreadyRegistered(true)
+          return setMsg('Is email par account pehle se bana hua hai — please log in karein.')
+        }
+        return setMsg(error.message)
       }
-      return setMsg(error.message)
-    }
     const userId = data.user?.id
     if (data.session && userId) {
       // Confirmation OFF (or already confirmed): we are logged in. The
@@ -76,6 +84,11 @@ export default function Signup() {
     // the POS opens. (If anything went wrong, the Dashboard shows a
     // "Complete your setup" form instead of a dead end.)
     setMsg('Account created — apne email par confirmation link check karein, phir log in karein. Aapka business ready hoga.')
+    } catch (err) {
+      setMsg(err.message || 'Signup nahi ho saka — dobara try karein.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -91,7 +104,7 @@ export default function Signup() {
         </select>
         <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
         <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full rounded-xl bg-midnight-card px-4 py-3 outline-none" />
-        <button className="w-full rounded-full bg-lime py-3 font-bold text-ink">Create account — free trial</button>
+        <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">{busy ? 'Creating account…' : 'Create account — free trial'}</button>
       </form>
       {msg && <p className="mt-4 text-sm text-white/70">{msg}</p>}
       {alreadyRegistered && (

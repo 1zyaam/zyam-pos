@@ -18,12 +18,14 @@ export default function Staff() {
   const [busy, setBusy] = useState(false)
 
   async function load(bizId) {
-    // pin_hash is selected only to derive hasPin (boolean) — the hash value
-    // is never rendered, stored, or sent anywhere.
+    // pin_hash is NEVER selected: the hash must not reach the browser at
+    // all (it is not rendered, stored or sent anywhere). Staff PINs are
+    // per-business via the owner quick-PIN flow (Dashboard) — per-staff
+    // PINs are Phase 2, so there is no per-staff PIN state to show here.
     const { data, error } = await supabase
-      .from('staff').select('id, name, role, active, pin_hash').eq('business_id', bizId).order('name')
+      .from('staff').select('id, name, role, active').eq('business_id', bizId).order('name')
     if (error) throw error
-    setStaff((data || []).map((s) => ({ id: s.id, name: s.name, role: s.role, active: s.active, hasPin: Boolean(s.pin_hash) })))
+    setStaff((data || []).map((s) => ({ id: s.id, name: s.name, role: s.role, active: s.active })))
   }
 
   useEffect(() => {
@@ -87,7 +89,7 @@ export default function Staff() {
                   <div key={s.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-midnight-card p-4">
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold">{s.name} {!s.active && <span className="text-xs text-white/40">(inactive)</span>}</div>
-                      <div className="text-sm text-white/50">Role: {s.role} · PIN: {s.hasPin ? 'set hai' : 'set nahi'}</div>
+                      <div className="text-sm text-white/50">Role: {s.role}</div>
                     </div>
                     <button onClick={() => toggleActive(s)} className="rounded-full border border-white/20 px-4 py-2 text-sm font-semibold">
                       {s.active ? 'Active — deactivate' : 'Inactive — activate'}

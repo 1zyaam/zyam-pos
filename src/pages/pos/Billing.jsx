@@ -92,6 +92,16 @@ export default function Billing() {
     return () => { cancelled = true }
   }, [business?.id, pinSession])
 
+  // Reload the menu grid after an order/void — the grid used to keep
+  // showing the old stock (e.g. 23 after a void restored it to 24).
+  async function refreshProducts() {
+    if (!business?.id) return
+    try {
+      const { data: prods } = await supabase.from('products').select('id, name, price, cost, stock, low_stock_at, category_id, active').eq('business_id', business.id).eq('active', true).gt('price', 0).order('name')
+      if (prods) setProducts(prods)
+    } catch { /* stale stock display is cosmetic — never block billing */ }
+  }
+
   async function refreshOrders() {
     if (!business?.id) return
     try {
@@ -159,6 +169,12 @@ export default function Billing() {
       setMsg('Udhaar ke liye customer chunna zaroori hai — neeche customer select karein.')
       return
     }
+    // Points pay from the customer's real balance (server verifies +
+    // deducts), so Points also needs a customer.
+    if (method === 'points' && !customerId) {
+      setMsg('Points se payment ke liye customer chunna zaroori hai — neeche customer select karein.')
+      return
+    }
     setBusy(true)
     setMsg('Placing order… (server prices it — client prices are never trusted.)')
     setReceipt(null)
@@ -175,7 +191,7 @@ export default function Billing() {
         // estimate — recording it left every cash order "open" with Baaki.
         p_payments: [{ method, amount: clientTotal }],
         p_pay_full: true,
-        p_customer_id: method === 'udhaar' ? customerId : null,
+        p_customer_id: (method === 'udhaar' || method === 'points') ? customerId : null,
         p_waiter: waiter.trim() || null,
       })
       setReceipt(res)
@@ -183,6 +199,7 @@ export default function Billing() {
       setCart({})
       setCustomerId('')
       refreshOrders()
+      refreshProducts()
       if (Number(res?.total) !== clientTotal) {
         setMsg(`Server total (${fmtRs(res?.total)}) aapke estimate (${fmtRs(clientTotal)}) se mukhtalif hai — server total final hai (deal/tax ke baad).`)
       } else {
@@ -190,7 +207,11 @@ export default function Billing() {
       }
     } catch (err) {
       const m = err?.message || 'Order place nahi ho saka.'
-      if (m.includes('access_denied')) {
+      if (m.includes('timed out')) {
+        // The server call is atomic — a timed-out checkout may still have
+        // placed the order. Never blind-retry: check the Orders list first.
+        setMsg('Connection slow thi — order place ho gaya ho sakta hai. Neeche Orders list check karein, phir dobara try karein.')
+      } else if (m.includes('access_denied')) {
         const reason = m.split('access_denied:')[1]?.trim() || ''
         setMsg(
           reason === 'frozen' ? 'Access band hai — account frozen hai. Data safe hai; dobara payment par continue hoga.'
@@ -204,6 +225,10 @@ export default function Billing() {
         setMsg('Koi item ab active nahi — list refresh kar ke dobara try karein.')
       } else if (m.includes('udhaar_customer_required')) {
         setMsg('Udhaar ke liye customer chunna zaroori hai — customer select karein.')
+      } else if (m.includes('points_customer_required')) {
+        setMsg('Points se payment ke liye customer chunna zaroori hai — customer select karein.')
+      } else if (m.includes('insufficient_points')) {
+        setMsg('Is customer ke points kam hain — Points se payment nahi ho sakti. (Rs 100 spent = 1 point; 1 point = Rs 1.)')
       } else {
         setMsg(`Order place nahi ho saka: ${m}`)
       }
@@ -220,6 +245,7 @@ export default function Billing() {
       setVoided(true)
       setMsg('Order void ho gaya — stock bilkul wapas aa gaya hai.')
       refreshOrders()
+      refreshProducts()
     } catch (err) {
       setMsg(`Void nahi ho saka: ${err.message}`)
     } finally {
@@ -235,6 +261,7 @@ export default function Billing() {
       await voidOrder(orderId)
       setOrdersMsg('Order void ho gaya — stock wapas aa gaya hai.')
       refreshOrders()
+      refreshProducts()
     } catch (err) {
       setOrdersMsg(`Void nahi ho saka: ${err.message}`)
     } finally {
@@ -257,15 +284,20 @@ export default function Billing() {
     if (settleMethod === 'udhaar' && !settleCustomerId) {
       return setOrdersMsg('Udhaar settle ke liye customer chunna zaroori hai.')
     }
+    if (settleMethod === 'points' && !settleCustomerId) {
+      return setOrdersMsg('Points settle ke liye customer chunna zaroori hai.')
+    }
     setSettleBusy(true)
     setOrdersMsg('')
     try {
-      await recordPayment({ p_order_id: o.id, p_method: settleMethod, p_amount: amount, p_reference: null, p_customer_id: settleMethod === 'udhaar' ? settleCustomerId : null })
+      await recordPayment({ p_order_id: o.id, p_method: settleMethod, p_amount: amount, p_reference: null, p_customer_id: (settleMethod === 'udhaar' || settleMethod === 'points') ? settleCustomerId : null })
       setOrdersMsg('Payment record ho gayi.')
       setSettleId(null)
       refreshOrders()
     } catch (err) {
-      setOrdersMsg(`Settle nahi ho saka: ${err.message}`)
+      const m = err.message || ''
+      if (m.includes('insufficient_points')) setOrdersMsg('Is customer ke points kam hain — Points se payment nahi ho sakti.')
+      else setOrdersMsg(`Settle nahi ho saka: ${m}`)
     } finally {
       setSettleBusy(false)
     }
@@ -346,7 +378,14 @@ export default function Billing() {
                 {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button onClick={newOrder} className="rounded-full bg-lime px-5 py-3 font-bold text-ink">New order</button>
-                  <button onClick={() => window.print()} className="rounded-full border border-white/20 px-5 py-3 font-semibold">Print receipt</button>
+                  {/* Print shows only when the printer is on (Settings;
+                      defaults ON when never set). window.print() opens the
+                      browser's native print dialog — in a headless/cloud
+                      browser that dialog is never dismissed, so the click
+                      looks frozen; on a real device it is a normal dialog. */}
+                  {business.settings?.printer?.enabled !== false && (
+                    <button onClick={() => window.print()} className="rounded-full border border-white/20 px-5 py-3 font-semibold">Print receipt</button>
+                  )}
                   {!voided && (
                     <button onClick={voidReceipt} disabled={busy} className="rounded-full border border-bad/60 px-5 py-3 font-semibold text-bad disabled:opacity-50">
                       Void this order
@@ -437,6 +476,14 @@ export default function Billing() {
                         </select>
                       </label>
                     )}
+                    {method === 'points' && (
+                      <label className="block text-xs font-semibold text-white/60">Customer (Points ke liye zaroori — uske balance se deduct hoga)
+                        <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                          <option value="">Customer chunein…</option>
+                          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      </label>
+                    )}
                   </div>
 
                   <div className="mt-4 flex justify-between border-t border-white/10 pt-3 font-bold">
@@ -505,6 +552,14 @@ export default function Billing() {
                             </label>
                             {settleMethod === 'udhaar' && (
                               <label className="text-xs font-semibold text-white/60">Customer
+                                <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                                  <option value="">Customer chunein…</option>
+                                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                </select>
+                              </label>
+                            )}
+                            {settleMethod === 'points' && (
+                              <label className="text-xs font-semibold text-white/60">Customer (Points)
                                 <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
                                   <option value="">Customer chunein…</option>
                                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

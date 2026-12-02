@@ -3,12 +3,18 @@ import { supabase } from '../../lib/supabase'
 import { useBusiness, fmtRs } from '../../hooks/useBusiness'
 import PosNav from '../../components/PosNav'
 
-// Reports — date range (default today): total sale, orders count,
-// profit (total − cost_total), discount given, payment-method breakdown,
-// top items, low-stock list, CSV export (built in-browser).
+// Reports — date range (default today, LOCAL date): total sale, orders
+// count, profit (total − cost_total), discount given, payment-method
+// breakdown, top items, low-stock list, CSV export (built in-browser).
+// Sale/orders/profit count PAID orders only — open orders are not sales yet.
 function todayStr() {
+  // Local date, NOT UTC: toISOString() is UTC, so in PKT mornings it
+  // returned yesterday and "today" showed no sales.
   const d = new Date()
-  return d.toISOString().slice(0, 10)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
 }
 
 export default function Reports() {
@@ -36,7 +42,7 @@ export default function Reports() {
         supabase.from('products').select('name, stock, low_stock_at').eq('business_id', business.id),
       ])
       if (oerr) throw oerr
-      const valid = (orders || []).filter((o) => o.status !== 'voided')
+      const valid = (orders || []).filter((o) => o.status === 'paid')
       const ids = valid.map((o) => o.id)
       let payments = []
       let items = []

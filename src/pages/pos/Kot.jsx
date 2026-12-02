@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { setKotStatus } from '../../lib/api'
-import { useBusiness, fmtRs } from '../../hooks/useBusiness'
+import { useBusiness, fmtRs, startOfTodayISO } from '../../hooks/useBusiness'
 import PosNav from '../../components/PosNav'
 
 // KOT board — kot_tickets joined with orders + order_items, grouped by
 // status columns New → Preparing → Ready → Served. Advance button calls the
 // set_kot_status RPC (added by the SQL agent). Auto-refresh every 15s.
-// KOT is always dark (kot-dark class).
+// TODAY ONLY: old tickets (and voided orders' tickets) used to pile up on
+// the board forever. KOT is always dark (kot-dark class).
 const COLUMNS = [
   { key: 'new', label: 'New', next: 'preparing', nextLabel: 'Start preparing →' },
   { key: 'preparing', label: 'Preparing', next: 'ready', nextLabel: 'Mark ready →' },
@@ -26,11 +27,16 @@ export default function Kot() {
     try {
       const { data, error } = await supabase
         .from('kot_tickets')
-        .select('id, status, fired_at, orders!inner(id, order_no, business_id, waiter_name, type, created_at)')
+        .select('id, status, fired_at, orders!inner(id, order_no, business_id, waiter_name, type, status, created_at)')
         .eq('orders.business_id', business.id)
         .order('fired_at', { ascending: true })
+        .limit(200)
       if (error) throw error
-      const list = data || []
+      // Today only, and never a voided order's ticket.
+      const todayStart = startOfTodayISO()
+      const list = (data || []).filter(
+        (t) => t.orders?.status !== 'voided' && (!t.orders?.created_at || t.orders.created_at >= todayStart),
+      )
       const orderIds = list.map((t) => t.orders.id)
       let itemsByOrder = {}
       if (orderIds.length) {
@@ -71,7 +77,7 @@ export default function Kot() {
       <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
       <div className="mx-auto max-w-6xl px-4 py-8">
         <h1 className="font-display text-3xl font-extrabold">KOT — Kitchen</h1>
-        <p className="mt-1 text-white/60">Har 15 second mein auto-refresh. Ticket ko agle status par le jayein.</p>
+        <p className="mt-1 text-white/60">Aaj ke tickets hi dikhaye jate hain. Har 15 second mein auto-refresh. Ticket ko agle status par le jayein.</p>
         {loading ? (
           <p className="mt-6 text-white/60">Loading…</p>
         ) : !business ? (

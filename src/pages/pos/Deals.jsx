@@ -16,7 +16,7 @@ const DAYS = [
   { label: 'Mon', bit: 1 }, { label: 'Tue', bit: 2 }, { label: 'Wed', bit: 4 },
   { label: 'Thu', bit: 8 }, { label: 'Fri', bit: 16 }, { label: 'Sat', bit: 32 }, { label: 'Sun', bit: 64 },
 ]
-const EMPTY_FORM = { name: '', kind: 'percent', value: '', day_mask: 127, start_time: '', end_time: '', active: true }
+const EMPTY_FORM = { name: '', kind: 'percent', value: '', day_mask: 127, start_time: '', end_time: '', active: true, product_id: '', combo_items: [] }
 
 function dayNames(mask) {
   return DAYS.filter((d) => (mask & d.bit) !== 0).map((d) => d.label).join(', ') || 'Koi din nahi'
@@ -32,17 +32,25 @@ function dealValueLabel(d) {
 export default function Deals() {
   const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
   const [deals, setDeals] = useState([])
+  const [products, setProducts] = useState([])
   const [form, setForm] = useState(EMPTY_FORM)
+  const [comboProduct, setComboProduct] = useState('')
+  const [comboQty, setComboQty] = useState(1)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function load(bizId) {
-    const { data, error } = await supabase
-      .from('deals').select('id, name, kind, value, day_mask, start_time, end_time, channels, order_types, active')
-      .eq('business_id', bizId).order('name')
+    const [{ data, error }, { data: prods }] = await Promise.all([
+      supabase
+        .from('deals').select('id, name, kind, value, product_id, combo_items, day_mask, start_time, end_time, channels, order_types, active')
+        .eq('business_id', bizId).order('name'),
+      supabase
+        .from('products').select('id, name, price').eq('business_id', bizId).eq('active', true).order('name'),
+    ])
     if (error) throw error
     setDeals(data || [])
+    setProducts(prods || [])
   }
 
   useEffect(() => {
@@ -66,6 +74,11 @@ export default function Deals() {
     if (!form.name.trim()) return setMsg('Deal ka naam lazmi hai.')
     if (Number(form.value) < 0) return setMsg('Value 0 se kam nahi ho sakti.')
     if (form.kind === 'percent' && Number(form.value) > 100) return setMsg('Percent 100 se zyada nahi ho sakta.')
+    // Combo / BOGO need their product links — without them the server deal
+    // engine (fn_best_deal) can never match the deal, so the form used to
+    // create deals that silently never applied.
+    if (form.kind === 'bogo' && !form.product_id) return setMsg('BOGO ke liye product chunein.')
+    if (form.kind === 'combo' && form.combo_items.length === 0) return setMsg('Combo ke liye kam se kam ek item add karein.')
     setBusy(true)
     setMsg('')
     try {
@@ -74,6 +87,8 @@ export default function Deals() {
         name: form.name.trim(),
         kind: form.kind,
         value: Number(form.value) || 0,
+        product_id: form.kind === 'bogo' ? form.product_id : null,
+        combo_items: form.kind === 'combo' ? form.combo_items : [],
         day_mask: form.day_mask,
         start_time: form.start_time || null,
         end_time: form.end_time || null,
@@ -81,6 +96,8 @@ export default function Deals() {
       })
       if (error) throw error
       setForm(EMPTY_FORM)
+      setComboProduct('')
+      setComboQty(1)
       setMsg('Deal add ho gayi.')
       await load(business.id)
     } catch (e2) {
@@ -88,6 +105,25 @@ export default function Deals() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function addComboItem() {
+    if (!comboProduct) return
+    setForm((f) => {
+      const existing = f.combo_items.find((c) => c.product_id === comboProduct)
+      const next = existing
+        ? f.combo_items.map((c) => (c.product_id === comboProduct ? { ...c, qty: Number(comboQty) || 1 } : c))
+        : [...f.combo_items, { product_id: comboProduct, qty: Number(comboQty) || 1 }]
+      return { ...f, combo_items: next }
+    })
+  }
+
+  function removeComboItem(productId) {
+    setForm((f) => ({ ...f, combo_items: f.combo_items.filter((c) => c.product_id !== productId) }))
+  }
+
+  function productName(id) {
+    return products.find((p) => p.id === id)?.name || 'Item'
   }
 
   const inputCls = 'w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60'
@@ -120,6 +156,10 @@ export default function Deals() {
                       <div className="font-semibold">{d.name} {!d.active && <span className="text-xs text-white/40">(inactive)</span>}</div>
                       <div className="mt-1 text-sm text-white/60">
                         {d.kind} · <span className="font-semibold text-lime">{dealValueLabel(d)}</span>
+                        {d.kind === 'bogo' && d.product_id ? ` · ${productName(d.product_id)}` : ''}
+                        {d.kind === 'combo' && Array.isArray(d.combo_items) && d.combo_items.length > 0
+                          ? ` · ${d.combo_items.map((c) => `${c.qty} × ${productName(c.product_id)}`).join(', ')}`
+                          : ''}
                       </div>
                       <div className="mt-1 text-xs text-white/40">
                         Days: {dayNames(d.day_mask)}
@@ -140,7 +180,38 @@ export default function Deals() {
                   <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} className="w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
                     {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
                   </select>
-                  <input type="number" min="0" step="0.01" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} placeholder={form.kind === 'percent' ? 'Value (% — e.g. 15)' : 'Value (Rs — e.g. 100)'} className={inputCls} />
+                  <input type="number" min="0" step="0.01" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} placeholder={form.kind === 'percent' ? 'Value (% — e.g. 15)' : form.kind === 'combo' ? 'Bundle price (Rs — e.g. 649)' : 'Value (Rs — e.g. 100)'} className={inputCls} />
+                  {form.kind === 'bogo' && (
+                    <label className="block text-xs font-semibold text-white/60">BOGO product (Buy 1 Get 1 free on this item)
+                      <select value={form.product_id} onChange={(e) => setForm({ ...form, product_id: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                        <option value="">Product chunein…</option>
+                        {products.map((p) => <option key={p.id} value={p.id}>{p.name} — {fmtRs(p.price)}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {form.kind === 'combo' && (
+                    <div>
+                      <div className="text-xs font-semibold text-white/60">Combo items (bundle price upar likhein)</div>
+                      {form.combo_items.length > 0 && (
+                        <ul className="mt-2 space-y-1">
+                          {form.combo_items.map((c) => (
+                            <li key={c.product_id} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm">
+                              <span>{c.qty} × {productName(c.product_id)}</span>
+                              <button type="button" onClick={() => removeComboItem(c.product_id)} className="text-white/50 hover:text-bad">✕</button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="mt-2 flex gap-2">
+                        <select value={comboProduct} onChange={(e) => setComboProduct(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
+                          <option value="">Item chunein…</option>
+                          {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                        <input type="number" min="1" step="1" value={comboQty} onChange={(e) => setComboQty(e.target.value)} className="w-16 rounded-xl border border-white/10 bg-white/5 px-2 py-2 text-sm outline-none" aria-label="Quantity" />
+                        <button type="button" onClick={addComboItem} className="shrink-0 rounded-full border border-white/20 px-3 py-2 text-sm font-semibold">Add</button>
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <div className="text-xs font-semibold text-white/60">Days</div>
                     <div className="mt-2 flex flex-wrap gap-2">

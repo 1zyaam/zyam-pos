@@ -20,7 +20,7 @@ const FLAG_LABELS = {
 }
 
 export default function Settings() {
-  const { business, businesses, switchBusiness, pinSession, loading } = useBusiness()
+  const { business, businesses, switchBusiness, pinSession, loading, refetch } = useBusiness()
   const [profile, setProfile] = useState({ name: '', phone: '', whatsapp: '', email: '', address: '', ntn_strn: '' })
   const [branding, setBranding] = useState({ receipt_footer: '', invoice_prefix: '', currency: 'Rs', tax_rate: 5 })
   const [taxOff, setTaxOff] = useState(false)
@@ -59,7 +59,10 @@ export default function Settings() {
     for (const f of FEATURE_FLAGS) feats[f] = business.settings?.features?.[f] !== false
     setFeatures(feats)
     const pr = business.settings?.printer || {}
-    setPrinter({ enabled: Boolean(pr.enabled), size: pr.size === '58' ? '58' : '80' })
+    // Printer defaults ON when never set: the receipt Print button is
+    // gated on this setting, and a business that never touched it should
+    // still be able to print.
+    setPrinter({ enabled: pr.enabled !== false, size: pr.size === '58' ? '58' : '80' })
     setReady(true)
   }, [business?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -95,6 +98,9 @@ export default function Settings() {
         settings: nextSettings,
       }).eq('id', business.id)
       if (error) throw error
+      // Reload the business so the new toggles apply in PosNav at once —
+      // before this, the nav kept the old settings until a page reload.
+      if (refetch) refetch()
       setMsg('Settings save ho gayi — feature toggles foran PosNav mein apply hote hain.')
     } catch (e2) {
       setMsg(`Save nahi ho saki: ${e2.message}`)

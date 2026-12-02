@@ -74,7 +74,9 @@ export default function Fees() {
     setSelected(v)
     setAmount(String(v.balance ?? ''))
     setMethod('cash')
-    setHeadName(heads[0]?.name || '')
+    // Default to Monthly Fee, not the alphabetically-first head
+    // (Admission Fee) — the checklist's Rs 3,000 collection is monthly.
+    setHeadName(heads.find((h) => h.name === 'Monthly Fee')?.name || heads[0]?.name || '')
     setCollectMsg('')
   }
 
@@ -108,10 +110,13 @@ export default function Fees() {
       setAmount('')
       loadAll(biz.id)
     } catch (err) {
+      const m = err.message || ''
       setCollectMsg(
-        /could not find function|function .* does not exist/i.test(err.message)
+        /could not find function|function .* does not exist/i.test(m)
           ? 'Fee collection backend abhi connect ho raha hai — please try again after the next deploy.'
-          : err.message
+          : m.includes('invalid_amount')
+            ? 'Amount voucher ke balance se zyada hai ya 0 hai — sahi amount likhein.'
+            : m
       )
     } finally {
       setCollecting(false)

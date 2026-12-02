@@ -1,17 +1,31 @@
 import { useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
+import { withTimeout } from '../lib/api'
 
 export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
 
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
     if (!isBackendConfigured) return setMsg('Backend not configured yet — see README.md § Deploy.')
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) return setMsg(error.message)
-    window.location.hash = '#/pos'
+    setBusy(true)
+    setMsg('')
+    try {
+      const { error } = await withTimeout(
+        supabase.auth.signInWithPassword({ email, password }),
+        'Login',
+      )
+      if (error) return setMsg(error.message)
+      window.location.hash = '#/pos'
+    } catch (err) {
+      setMsg(err.message || 'Login nahi ho saka — dobara try karein.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -46,7 +60,7 @@ export default function Login() {
               <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/50">Password</span>
               <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none transition placeholder:text-white/30 focus:border-lime/60 focus:bg-white/[0.07]" />
             </label>
-            <button className="w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98]">Log in →</button>
+            <button disabled={busy} className="w-full rounded-full bg-lime py-3 font-bold text-ink shadow-lg shadow-lime/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50">{busy ? 'Logging in…' : 'Log in →'}</button>
           </form>
 
           {msg && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{msg}</p>}

@@ -7,8 +7,25 @@
 // client-sent price, cost, total or paid flag.
 import { supabase } from './supabase'
 
+// Every RPC races against a 20s timeout: on a slow connection a stalled
+// Supabase call used to hang the UI forever with no error and no retry.
+// A timeout rejects with a clear message; the server call itself is
+// atomic, so a timed-out checkout may still have placed the order —
+// Billing tells the user to check the Orders list before retrying.
+const RPC_TIMEOUT_MS = 20000
+export function withTimeout(promise, label) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${label} timed out — connection slow hai, dobara try karein.`)),
+      RPC_TIMEOUT_MS,
+    )
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 async function callFn(name, args) {
-  const { data, error } = await supabase.rpc(name, args)
+  const { data, error } = await withTimeout(supabase.rpc(name, args), `Request ${name}`)
   if (error) throw new Error(error.message)
   return data
 }

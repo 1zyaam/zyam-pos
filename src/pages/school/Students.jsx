@@ -16,6 +16,7 @@ const emptyForm = {
   class: '',
   section: '',
   roll_no: '',
+  reg_no: '',
   guardian_name: '',
   guardian_phone: '',
   emergency_contact: '',
@@ -82,6 +83,9 @@ export default function Students() {
       class: form.class.trim(),
       section: form.section.trim() || null,
       roll_no: form.roll_no.trim() || null,
+      // Blank reg_no is auto-assigned server-side (BFS-### trigger,
+      // migration 011) — the office can also type one explicitly.
+      reg_no: form.reg_no.trim() || null,
       guardian_name: form.guardian_name.trim() || null,
       guardian_phone: form.guardian_phone.trim() || null,
       emergency_contact: form.emergency_contact.trim() || null,
@@ -143,6 +147,7 @@ export default function Students() {
             <input value={form.class} onChange={(e) => set('class', e.target.value)} placeholder="Class *" className={inputCls} />
             <input value={form.section} onChange={(e) => set('section', e.target.value)} placeholder="Section" className={inputCls} />
             <input value={form.roll_no} onChange={(e) => set('roll_no', e.target.value)} placeholder="Roll no" className={inputCls} />
+            <input value={form.reg_no} onChange={(e) => set('reg_no', e.target.value)} placeholder="Reg no (khali chhorein to auto BFS-### milega)" className={inputCls} />
             <input value={form.guardian_name} onChange={(e) => set('guardian_name', e.target.value)} placeholder="Guardian name" className={inputCls} />
             <input value={form.guardian_phone} onChange={(e) => set('guardian_phone', e.target.value)} placeholder="Guardian phone" className={inputCls} />
             <input value={form.emergency_contact} onChange={(e) => set('emergency_contact', e.target.value)} placeholder="Emergency contact" className={inputCls} />

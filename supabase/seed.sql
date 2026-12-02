@@ -13,12 +13,12 @@
 -- ---------------------------------------------------------------------------
 -- Ali's Cafe — restaurant demo (Faisalabad)
 -- ---------------------------------------------------------------------------
-insert into public.businesses (id, slug, name, mode, restaurant_system, phone, whatsapp, email, address, is_demo, branding, settings)
+insert into public.businesses (id, slug, name, mode, restaurant_system, phone, whatsapp, email, address, ntn_strn, is_demo, branding, settings)
 values (
   '11111111-1111-1111-1111-111111111111', 'alis-cafe', 'Ali''s Cafe',
   'restaurant_one', 'one', '03001234567', '923001234567', 'ali@cafe.pk',
-  'Main Bazaar, Faisalabad', true,
-  '{"currency":"PKR","tax_rate":0.05}'::jsonb,
+  'Main Bazaar, Faisalabad', '1234567-8', true,
+  '{"currency":"PKR","tax_rate":0.05,"receipt_footer":"Shukriya — phir tashreef layein!","invoice_prefix":"INV-"}'::jsonb,
   '{"features":{"billing":true,"kot":true,"tables":true,"inventory":true,"customers":true,"deals":true,"loyalty":true,"staff":true,"reports":true},"theme":"dark"}'::jsonb
 );
 
@@ -83,12 +83,12 @@ insert into public.customer_ledger (business_id, customer_id, kind, amount, note
 -- ---------------------------------------------------------------------------
 -- Bright Future School — school demo
 -- ---------------------------------------------------------------------------
-insert into public.businesses (id, slug, name, mode, phone, whatsapp, email, address, is_demo, branding, settings)
+insert into public.businesses (id, slug, name, mode, phone, whatsapp, email, address, ntn_strn, is_demo, branding, settings)
 values (
   '22222222-2222-2222-2222-222222222222', 'bright-future-school', 'Bright Future School',
   'school', '03005556666', '923005556666', 'info@brightfuture.edu.pk',
-  'Jaranwala Road, Faisalabad', true,
-  '{"currency":"PKR","tax_rate":0}'::jsonb,
+  'Jaranwala Road, Faisalabad', '7654321-0', true,
+  '{"currency":"PKR","tax_rate":0,"receipt_footer":"Shukriya — Bright Future School","invoice_prefix":"BFS-"}'::jsonb,
   '{"features":{"billing":true,"reports":true},"theme":"dark"}'::jsonb
 );
 
@@ -134,3 +134,11 @@ insert into public.timetable (business_id, class, day, period, subject, teacher_
   ('22222222-2222-2222-2222-222222222222', '6', 'Mon', 1, 'Maths', '22222222-2222-2222-2222-222222222241'),
   ('22222222-2222-2222-2222-222222222222', '6', 'Mon', 2, 'English', '22222222-2222-2222-2222-222222222242'),
   ('22222222-2222-2222-2222-222222222222', '8', 'Mon', 1, 'Maths', '22222222-2222-2222-2222-222222222241');
+
+-- Demo trials: 1 year from seed time. fn_business_defaults forces a 7-day
+-- trial on every INSERT, so without this the demo logins would go
+-- trial_expired a week after seeding. (Same UPDATE as migration 011 §8;
+-- the insert trigger does not fire on UPDATE.)
+update public.businesses
+set trial_ends_at = now() + interval '1 year'
+where slug in ('alis-cafe', 'bright-future-school') and is_demo = true;

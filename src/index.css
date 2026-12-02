@@ -63,7 +63,13 @@ html {
 
 /* Receipt printing — only the receipt (#print-area) prints, in black on
    white, so the thermal/browser printout shows the business header,
-   invoice number, totals and footer instead of the whole dark app. */
+   invoice number, totals and footer instead of the whole dark app.
+   @page keeps the browser's default paper size; the receipt itself is
+   capped at 80mm wide (thermal width). */
+@page {
+  margin: 8mm;
+}
+
 @media print {
   body * {
     visibility: hidden;
@@ -76,6 +82,8 @@ html {
     position: absolute;
     inset: 0;
     width: 100%;
+    max-width: 80mm;
+    margin: 0 auto;
     background: #fff !important;
     color: #000 !important;
     border: none !important;

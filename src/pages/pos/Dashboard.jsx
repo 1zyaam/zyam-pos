@@ -48,14 +48,17 @@ export default function Dashboard() {
         ])
         if (cancelled) return
         const todays = orders || []
-        const sale = todays.filter((o) => o.status !== 'voided').reduce((s, o) => s + Number(o.total || 0), 0)
+        // Sale = PAID orders only. Open (unpaid) orders are not sales yet —
+        // counting them inflated "Today's sale" with money not received.
+        const paidToday = todays.filter((o) => o.status === 'paid')
+        const sale = paidToday.reduce((s, o) => s + Number(o.total || 0), 0)
         const low = (products || [])
           .filter((p) => Number(p.stock || 0) <= Number(p.low_stock_at || 0))
           .map((p) => p.name)
           .slice(0, 5)
         setKpis({
           sale,
-          orders: todays.filter((o) => o.status !== 'voided').length,
+          orders: paidToday.length,
           low,
           pending: todays.filter((o) => o.status === 'open').length,
         })
@@ -134,6 +137,15 @@ export default function Dashboard() {
       <div className="mx-auto max-w-6xl px-4 py-8">
         {loading ? (
           <p className="text-white/60">Loading…</p>
+        ) : error && !business ? (
+          // A failed business load used to fall through to the generic
+          // "Login karein" card with no error shown. Show the error + Retry.
+          <div className="rounded-2xl bg-midnight-card p-6">
+            <h1 className="font-display text-2xl font-extrabold">Load nahi ho saka</h1>
+            <p className="mt-2 text-sm text-white/70">{error}</p>
+            <button onClick={() => window.location.reload()} className="mt-4 rounded-full bg-lime px-5 py-3 font-bold text-ink">Dobara try karein</button>
+            <a href="#/login" className="ml-3 inline-block rounded-full border border-white/20 px-5 py-3 font-semibold">Email se login</a>
+          </div>
         ) : !business && authed && !pinSession ? (
           <div className="rounded-2xl bg-midnight-card p-6">
             <h1 className="font-display text-2xl font-extrabold">Complete your setup</h1>
