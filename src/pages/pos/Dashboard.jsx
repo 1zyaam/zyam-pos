@@ -1,12 +1,55 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { businessSetPin, checkAccess, ensureBusiness } from '../../lib/api'
+import { getBusinessLinks, PENDING_PIN_KEY, PENDING_PIN_MAX_AGE_MS } from '../../lib/links'
 import { MODES } from '../../lib/modes'
 import { useBusiness, fmtRs, startOfTodayISO } from '../../hooks/useBusiness'
 import { useLang } from '../../lib/i18n'
 import PosNav from '../../components/PosNav'
 import PageHeader from '../../components/PageHeader'
 import CountUp from '../../components/CountUp'
+import { Icon } from '../../components/icons'
+
+// One shareable link row: icon + label + note + the link itself + a copy
+// button of its own (each row tracks its own "Copied" state).
+function LinkRow({ icon, label, note, url }) {
+  const { t } = useLang()
+  const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
+
+  async function copy() {
+    setCopyFailed(false)
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // No clipboard access: the link text below stays selectable, so the
+      // user can still copy it by hand.
+      setCopyFailed(true)
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+      <div className="flex items-center gap-2">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-lime/10 text-lime">
+          <Icon name={icon} size={18} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">{label}</p>
+          <p className="text-xs text-white/50">{note}</p>
+        </div>
+        <button onClick={copy} className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink transition hover:brightness-110 active:scale-[0.98]">
+          <Icon name={copied ? 'check' : 'copy'} size={14} />
+          {copied ? t('dash.link_copied') : t('dash.copy_link')}
+        </button>
+      </div>
+      <p className="mt-2 break-all text-sm text-white/80">{url}</p>
+      {copyFailed && <p className="mt-1 text-xs text-white/60">{t('dash.pin_copy_failed')}</p>}
+    </div>
+  )
+}
 
 // Dashboard — REAL KPIs from Supabase. No hardcoded numbers anywhere:
 // today's sale + orders today come from orders, low stock from products,
@@ -22,7 +65,6 @@ export default function Dashboard() {
   const [pin1, setPin1] = useState('')
   const [pin2, setPin2] = useState('')
   const [pinMsg, setPinMsg] = useState('')
-  const [copied, setCopied] = useState(false)
   // "Complete your setup" — for accounts created before migration 009
   // (e.g. Zyam's 1.zyaam test signup): logged in but no business row yet.
   const [setupName, setSetupName] = useState('')
@@ -85,7 +127,46 @@ export default function Dashboard() {
     return () => { cancelled = true }
   }, [business?.id, pinSession])
 
-  const quickLink = business?.slug ? `${window.location.origin}/#/pin/${business.slug}` : ''
+  // Pending PIN from signup (see Signup.jsx + lib/links.js): when the
+  // client registered while email confirmation was ON, the PIN popup
+  // collected the PIN but there was no session to save it with. Apply it
+  // once, here, on the first Dashboard load after login — only when the
+  // pending email matches the logged-in user, and only while it is fresh
+  // (7 days). Cleared on success; a failure leaves the inline PIN form
+  // below as the fallback.
+  const pendingPinTried = useRef(false)
+  useEffect(() => {
+    if (!business?.id || pinSession || pendingPinTried.current) return
+    let raw = null
+    try { raw = localStorage.getItem(PENDING_PIN_KEY) } catch { raw = null }
+    if (!raw) return
+    let pending = null
+    try { pending = JSON.parse(raw) } catch { pending = null }
+    if (!pending?.pin || !/^[0-9]{6}$/.test(pending.pin)) {
+      try { localStorage.removeItem(PENDING_PIN_KEY) } catch { /* ignore */ }
+      return
+    }
+    if (pending.at && Date.now() - Number(pending.at) > PENDING_PIN_MAX_AGE_MS) {
+      try { localStorage.removeItem(PENDING_PIN_KEY) } catch { /* ignore */ }
+      return
+    }
+    pendingPinTried.current = true
+    ;(async () => {
+      try {
+        const { data } = await supabase.auth.getUser()
+        const loggedEmail = data?.user?.email ? String(data.user.email).toLowerCase() : ''
+        if (pending.email && loggedEmail && loggedEmail !== String(pending.email).toLowerCase()) return
+        const res = await businessSetPin(pending.pin)
+        if (res?.ok) {
+          try { localStorage.removeItem(PENDING_PIN_KEY) } catch { /* ignore */ }
+          setPinMsg(t('dash.pin_applied'))
+        }
+      } catch {
+        setPinMsg(t('dash.pin_apply_failed'))
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id, pinSession])
 
   async function savePin(e) {
     e.preventDefault()
@@ -100,16 +181,6 @@ export default function Dashboard() {
       }
     } catch (err) {
       setPinMsg(err.message)
-    }
-  }
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(quickLink)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setPinMsg(t('dash.pin_copy_failed'))
     }
   }
 
@@ -226,26 +297,41 @@ export default function Dashboard() {
               <a href="#/" className="btn-press rounded-full border border-white/20 px-5 py-3 font-semibold">{t('common.back_to_website')}</a>
             </div>
 
-            {/* Quick PIN login — owner sets a 6-digit PIN once; the special link
-                #/pin/<slug> then opens the dashboard with just the PIN. */}
+            {/* Your links — owner dashboard, customer and cashier links,
+                each with its own copy button. The customer link matches
+                the business mode (school/academy get the public school
+                site, every other mode the customer ordering web). Below
+                them the PIN form that makes the owner link work. */}
             <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-xl">
-              <h2 className="font-display text-xl font-extrabold">{t('dash.pin_title')}</h2>
+              <h2 className="font-display text-xl font-extrabold">{t('dash.links_title')}</h2>
               <p className="mt-1 text-sm text-white/60">
-                {t('dash.pin_body')}
+                {t('dash.links_body')}
               </p>
+              {(() => {
+                const links = getBusinessLinks(window.location.origin, business.mode, business.slug)
+                return (
+                  <>
+                    <LinkRow icon="pin" label={t('dash.link_owner')} note={t('dash.link_owner_note')} url={links.owner} />
+                    <LinkRow
+                      icon={business.mode === 'school' || business.mode === 'academy' ? 'grad' : 'cart'}
+                      label={t('dash.link_customer')}
+                      note={t('dash.link_customer_note')}
+                      url={links.customer}
+                    />
+                    <LinkRow icon="receipt" label={t('dash.link_cashier')} note={t('dash.link_cashier_note')} url={links.cashier} />
+                  </>
+                )
+              })()}
               {pinSession ? (
                 <p className="mt-4 text-sm text-white/70">
                   {t('dash.pin_in_session')}
                 </p>
               ) : (
                 <>
-                  <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
-                    <span className="break-all text-sm text-white/80">{quickLink}</span>
-                    <button onClick={copyLink} className="ml-auto shrink-0 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink">
-                      {copied ? t('common.copied') : t('dash.copy_link')}
-                    </button>
-                  </div>
-                  <p className="mt-2 text-xs text-white/40">{t('dash.pin_bookmark')}</p>
+                  <h3 className="mt-6 font-display text-lg font-extrabold">{t('dash.pin_title')}</h3>
+                  <p className="mt-1 text-sm text-white/60">
+                    {t('dash.pin_body')}
+                  </p>
                   <form onSubmit={savePin} className="mt-4 flex flex-wrap gap-2">
                     <input value={pin1} onChange={(e) => setPin1(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder={t('dash.pin_new')} className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />
                     <input value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder={t('dash.pin_again')} className="w-44 rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60" />

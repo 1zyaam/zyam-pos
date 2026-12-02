@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
-import { ensureBusiness, withTimeout } from '../lib/api'
+import { businessSetPin, ensureBusiness, withTimeout } from '../lib/api'
+import { PENDING_PIN_KEY } from '../lib/links'
 import { MODES } from '../lib/modes'
 import { TRIAL_DAYS } from '../theme/tokens'
 import { useLang } from '../lib/i18n'
 import { HeroArt } from '../components/vectors'
+import PinSetupModal from '../components/PinSetupModal'
 
 // Signup — creates the Supabase Auth user; the BUSINESSES row is created
 // server-side (migration 009): a trigger on auth.users reads the business
@@ -16,6 +18,18 @@ import { HeroArt } from '../components/vectors'
 // not create the business, the ensure_business RPC is the fallback.
 // If the account already exists, show a friendly message + Log in link
 // instead of Supabase's raw error.
+//
+// ONBOARDING FLOW (Zyam, 2026-12-02): after Register the client does NOT
+// get a plain text link under the form. A "Setup PIN" popup opens right
+// away: PIN, then the same PIN again to verify. After the PIN is set, the
+// owner dashboard opens automatically.
+// - Session exists: the PIN is saved at once (business_set_pin) and the
+//   dashboard opens immediately.
+// - No session (email confirmation ON): the PIN is kept as a pending PIN
+//   (localStorage, see lib/links.js — confirmation usually opens in a new
+//   tab, so sessionStorage would not survive it) and applied automatically
+//   by the Dashboard after the first login; the client sees the
+//   confirmation message + Log in link instead. No extra setup screens.
 // Language (i18n, 2026-12-02): every label/message goes through t().
 // Mode options use the mode.* keys with the lib/modes label as fallback.
 export default function Signup() {
@@ -26,8 +40,11 @@ export default function Signup() {
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
   const [alreadyRegistered, setAlreadyRegistered] = useState(false)
-  const [quickSlug, setQuickSlug] = useState('')
   const [busy, setBusy] = useState(false)
+  // Onboarding state: did register succeed, and is there a session?
+  const [registered, setRegistered] = useState(false)
+  const [hasSession, setHasSession] = useState(false)
+  const [pinOpen, setPinOpen] = useState(false)
 
   // Mode label: translated when the mode has a dict key, else the English
   // label from lib/modes (data fallback, never a raw key).
@@ -37,18 +54,14 @@ export default function Signup() {
     return v !== k ? v : (MODES.find((m) => m.key === key)?.label || key || '—')
   }
 
-  function slugify(name) {
-    const s = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-    return s || 'business'
-  }
-
   async function submit(e) {
     e.preventDefault()
     if (busy) return
     if (!isBackendConfigured) return setMsg('Backend not configured yet — see README.md § Deploy.')
     setBusy(true)
     setAlreadyRegistered(false)
-    setQuickSlug('')
+    setRegistered(false)
+    setHasSession(false)
     setMsg('')
     try {
       const { data, error } = await withTimeout(
@@ -66,47 +79,83 @@ export default function Signup() {
         }
         return setMsg(error.message)
       }
-    const userId = data.user?.id
-    if (data.session && userId) {
-      // Confirmation OFF (or already confirmed): we are logged in. The
-      // trigger should already have created the business; if not, the RPC
-      // creates it now — never a client-side insert.
-      try {
-        let { data: rows } = await supabase
-          .from('businesses')
-          .select('slug')
-          .eq('owner_id', userId)
-          .order('created_at', { ascending: true })
-          .limit(1)
-        let slug = rows?.[0]?.slug
-        if (!slug) {
-          const created = await ensureBusiness(businessName, mode)
-          slug = created?.slug || slugify(businessName)
+      const userId = data.user?.id
+      if (data.session && userId) {
+        // Confirmation OFF (or already confirmed): we are logged in. The
+        // trigger should already have created the business; if not, the
+        // RPC creates it now — never a client-side insert.
+        try {
+          const { data: rows } = await supabase
+            .from('businesses')
+            .select('slug')
+            .eq('owner_id', userId)
+            .order('created_at', { ascending: true })
+            .limit(1)
+          if (!rows?.[0]?.slug) await ensureBusiness(businessName, mode)
+        } catch {
+          // Business will be created by the trigger / setup screen; the
+          // account itself is already created, so do not block the user.
         }
-        setQuickSlug(slug)
+        setRegistered(true)
+        setHasSession(true)
         setMsg(t('signup.created', { days: TRIAL_DAYS }))
-      } catch (err) {
-        // Business will be created by the trigger / setup screen; the
-        // account itself is already created, so do not block the user.
-        setQuickSlug(slugify(businessName))
-        setMsg(t('signup.created_setup', { days: TRIAL_DAYS }))
+        setPinOpen(true)
+        return
       }
-      return
-    }
-    // Confirmation ON: no session yet. The trigger already created the
-    // business row server-side; after confirming the email and logging in,
-    // the POS opens. (If anything went wrong, the Dashboard shows a
-    // "Complete your setup" form instead of a dead end.)
-    // The trial starts at signup, so the message says so — and the quick
-    // PIN link is shown right away (slug matches the server's slugify;
-    // on a rare slug collision the login link still works).
-    setQuickSlug(slugify(businessName))
-    setMsg(t('signup.confirm_email', { days: TRIAL_DAYS }))
+      // Confirmation ON: no session yet. The trigger already created the
+      // business row server-side; the PIN popup still opens right away
+      // (the PIN is kept pending and applied after the first login), and
+      // after confirming the email and logging in, the POS opens
+      // directly on the owner dashboard.
+      setRegistered(true)
+      setHasSession(false)
+      setMsg(t('signup.confirm_email', { days: TRIAL_DAYS }))
+      setPinOpen(true)
     } catch (err) {
       setMsg(err.message || t('signup.failed'))
     } finally {
       setBusy(false)
     }
+  }
+
+  // PIN popup save. Session case: save on the server now. No-session
+  // case: keep the PIN pending for the Dashboard to apply after login.
+  // Throws on failure so the popup shows the error.
+  async function savePin(pin) {
+    if (hasSession) {
+      const res = await businessSetPin(pin)
+      if (!res?.ok) throw new Error(t('signup.failed'))
+      return
+    }
+    try {
+      localStorage.setItem(
+        PENDING_PIN_KEY,
+        JSON.stringify({ email: email.trim().toLowerCase(), pin, at: Date.now() }),
+      )
+    } catch {
+      throw new Error(t('signup.failed'))
+    }
+  }
+
+  // After a successful PIN save: session case goes straight to the owner
+  // dashboard; no-session case shows the confirmation message.
+  function pinDone() {
+    setPinOpen(false)
+    if (hasSession) {
+      setMsg(t('signup.pin_saved'))
+      window.location.hash = '#/pos'
+    } else {
+      setMsg(t('signup.pin_pending'))
+    }
+  }
+
+  // Skipped the popup: session case can still open the dashboard (the
+  // Dashboard has the PIN form); no-session case sees the confirmation
+  // message again.
+  function pinSkipped() {
+    setPinOpen(false)
+    if (hasSession) setMsg(t('signup.pin_setup_later'))
+    else setMsg(t('signup.confirm_email', { days: TRIAL_DAYS }))
   }
 
   return (
@@ -152,17 +201,28 @@ export default function Signup() {
               <a href="#/login" className="font-semibold text-lime">{t('signup.login_link')}</a>
             </p>
           )}
-          {quickSlug && (
-            <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">
-              {t('signup.quick_link')} <a href={`#/pin/${quickSlug}`} className="break-all font-semibold text-lime">{window.location.origin}/#/pin/{quickSlug}</a>
-              <br />{t('signup.quick_note')}
-            </p>
+          {registered && !pinOpen && (
+            <div className="mt-4 flex flex-wrap gap-3">
+              {hasSession ? (
+                <a href="#/pos" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('signup.open_dashboard')}</a>
+              ) : (
+                <a href="#/login" className="rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('signup.login_link')}</a>
+              )}
+            </div>
           )}
           <p className="mt-6 text-center text-sm text-white/50">
             {t('signup.have_account')} <a href="#/login" className="font-semibold text-lime">{t('common.login')}</a>
           </p>
         </div>
       </div>
+
+      {/* Setup PIN popup — opens right after Register, before any link. */}
+      <PinSetupModal
+        open={pinOpen}
+        onClose={pinSkipped}
+        onSave={savePin}
+        onDone={pinDone}
+      />
     </div>
   )
 }

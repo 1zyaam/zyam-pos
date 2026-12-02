@@ -29,7 +29,7 @@ export default function ActivityTab({ ctx }) {
         <li key={a.id} className="rounded-2xl bg-stone-100 px-4 py-3 text-sm">
           <p className="font-semibold">{a.business_name || '—'} <span className="font-normal text-stone-500">· {a.action}</span></p>
           {a.detail && <p className="mt-0.5 text-stone-600">{typeof a.detail === 'string' ? a.detail : JSON.stringify(a.detail)}</p>}
-          <p className="mt-0.5 text-xs text-stone-400">{fmtDateTime(a.created_at)}</p>
+          <p className="mt-0.5 text-xs text-stone-500">{fmtDateTime(a.created_at)}</p>
         </li>
       ))}
     </ul>

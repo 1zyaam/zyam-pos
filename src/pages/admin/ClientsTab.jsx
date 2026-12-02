@@ -206,7 +206,7 @@ export default function ClientsTab({ ctx }) {
                 </button>
               ))}
             </div>
-            <p className="mt-3 text-xs text-stone-400">Current status: <span className="font-semibold capitalize text-stone-600">{selected.status}</span> · Unfreeze works the same as Activate.</p>
+            <p className="mt-3 text-xs text-stone-500">Current status: <span className="font-semibold capitalize text-stone-600">{selected.status}</span> · Unfreeze works the same as Activate.</p>
           </section>
 
           {/* Subscription */}
@@ -259,7 +259,7 @@ export default function ClientsTab({ ctx }) {
                   <div key={flag} className="flex items-center justify-between gap-3 rounded-2xl bg-stone-100 px-4 py-3">
                     <div>
                       <p className="text-sm font-semibold">{flagLabel(flag)}</p>
-                      <p className="text-xs text-stone-400">{flag}</p>
+                      <p className="text-xs text-stone-500">{flag}</p>
                     </div>
                     <button
                       role="switch"
@@ -396,7 +396,7 @@ export default function ClientsTab({ ctx }) {
                 {busy === 'reset-password' ? 'Sending…' : 'Send password reset email'}
               </button>
             </div>
-            <p className="mt-3 text-xs text-stone-400">
+            <p className="mt-3 text-xs text-stone-500">
               Login as client opens that client&apos;s POS in a new tab (one-time link, no password needed).
               The reset email lets the client pick their own new password from the link.
             </p>
@@ -426,7 +426,7 @@ export default function ClientsTab({ ctx }) {
                     <li key={a.id} className="rounded-2xl bg-stone-100 px-4 py-3 text-sm">
                       <p className="font-semibold">{a.business_name || '—'} <span className="font-normal text-stone-500">· {a.action}</span></p>
                       {a.detail && <p className="mt-0.5 text-stone-600">{typeof a.detail === 'string' ? a.detail : JSON.stringify(a.detail)}</p>}
-                      <p className="mt-0.5 text-xs text-stone-400">{fmtDateTime(a.created_at)}</p>
+                      <p className="mt-0.5 text-xs text-stone-500">{fmtDateTime(a.created_at)}</p>
                     </li>
                   ))}
                 </ul>
@@ -441,7 +441,7 @@ export default function ClientsTab({ ctx }) {
                     <li key={`${a.created_at}-${i}`} className="rounded-2xl bg-stone-100 px-4 py-3 text-sm">
                       <p className="font-semibold">{a.action}</p>
                       {a.detail && <p className="mt-0.5 text-stone-600">{typeof a.detail === 'string' ? a.detail : JSON.stringify(a.detail)}</p>}
-                      <p className="mt-0.5 text-xs text-stone-400">{fmtDateTime(a.created_at)}</p>
+                      <p className="mt-0.5 text-xs text-stone-500">{fmtDateTime(a.created_at)}</p>
                     </li>
                   ))}
                 </ul>

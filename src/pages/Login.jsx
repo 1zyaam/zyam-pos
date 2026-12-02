@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase, isBackendConfigured } from '../lib/supabase'
 import { withTimeout } from '../lib/api'
 import { MONTHLY_PRICE_PKR, TRIAL_DAYS } from '../theme/tokens'
@@ -13,6 +13,17 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Already logged in (e.g. just confirmed the signup email — Supabase
+  // stores the session from the confirmation link): go straight to the
+  // owner dashboard instead of showing the login form again.
+  useEffect(() => {
+    let cancelled = false
+    supabase.auth.getSession().then(({ data }) => {
+      if (!cancelled && data?.session) window.location.hash = '#/pos'
+    })
+    return () => { cancelled = true }
+  }, [])
 
   async function submit(e) {
     e.preventDefault()
