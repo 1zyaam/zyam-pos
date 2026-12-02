@@ -10,7 +10,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <!-- First-paint placeholder: shows instantly with the HTML (before the JS
+         bundle downloads) and is replaced by React on mount. Same wordmark
+         and colours as the app — never a blank black screen. -->
+    <div id="root"><div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0e0f13;color:#ffffff;font-family:system-ui,sans-serif"><div style="font-size:24px;font-weight:800;letter-spacing:-0.02em">ZYAM <span style="color:#c6f135">POS</span></div><p style="margin-top:12px;font-size:14px;color:rgba(255,255,255,0.6)">Loading…</p></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

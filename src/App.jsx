@@ -1,32 +1,39 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import Landing from './pages/Landing.jsx'
 import Signup from './pages/Signup.jsx'
 import Login from './pages/Login.jsx'
 import PinLogin from './pages/PinLogin.jsx'
-import SchoolSite from './pages/SchoolSite.jsx'
-import AdmissionForm from './pages/AdmissionForm.jsx'
-import Dashboard from './pages/pos/Dashboard.jsx'
-import Billing from './pages/pos/Billing.jsx'
-import Tables from './pages/pos/Tables.jsx'
-import Kot from './pages/pos/Kot.jsx'
-import Inventory from './pages/pos/Inventory.jsx'
-import Customers from './pages/pos/Customers.jsx'
-import Staff from './pages/pos/Staff.jsx'
-import Deals from './pages/pos/Deals.jsx'
-import Reports from './pages/pos/Reports.jsx'
-import Accounts from './pages/pos/Accounts.jsx'
-import Settings from './pages/pos/Settings.jsx'
-import Students from './pages/school/Students.jsx'
-import Fees from './pages/school/Fees.jsx'
-import Teachers from './pages/school/Teachers.jsx'
-import Admin from './pages/Admin.jsx'
 import { isBackendConfigured } from './lib/supabase'
 
+// LOAD PERFORMANCE (2026-12-02): the whole app used to ship as ONE 676 KB
+// JS bundle, so first paint waited for every POS/school/admin page to
+// download — on a slow connection that felt like endless buffering. Only the
+// light entry pages (landing / signup / login / PIN) stay in the initial
+// chunk; everything heavy is lazy-loaded on demand (React.lazy) so it
+// downloads only when that route opens.
 // Zyam POS — hash routing: / = landing, #/signup, #/login, #/pin/<slug>,
 // #/s/<slug> (public school website), #/apply/<slug> (public admission),
 // #/pos (+ /billing /tables /kot /inventory /customers /staff /deals
 // /reports /accounts /settings /students /fees /teachers), #admin.
 // Admin opens ONLY via #admin (no button anywhere — Zyam's rule).
+const SchoolSite = lazy(() => import('./pages/SchoolSite.jsx'))
+const AdmissionForm = lazy(() => import('./pages/AdmissionForm.jsx'))
+const Dashboard = lazy(() => import('./pages/pos/Dashboard.jsx'))
+const Billing = lazy(() => import('./pages/pos/Billing.jsx'))
+const Tables = lazy(() => import('./pages/pos/Tables.jsx'))
+const Kot = lazy(() => import('./pages/pos/Kot.jsx'))
+const Inventory = lazy(() => import('./pages/pos/Inventory.jsx'))
+const Customers = lazy(() => import('./pages/pos/Customers.jsx'))
+const Staff = lazy(() => import('./pages/pos/Staff.jsx'))
+const Deals = lazy(() => import('./pages/pos/Deals.jsx'))
+const Reports = lazy(() => import('./pages/pos/Reports.jsx'))
+const Accounts = lazy(() => import('./pages/pos/Accounts.jsx'))
+const Settings = lazy(() => import('./pages/pos/Settings.jsx'))
+const Students = lazy(() => import('./pages/school/Students.jsx'))
+const Fees = lazy(() => import('./pages/school/Fees.jsx'))
+const Teachers = lazy(() => import('./pages/school/Teachers.jsx'))
+const Admin = lazy(() => import('./pages/Admin.jsx'))
+
 function route() {
   const hash = window.location.hash || '#/'
   if (hash.startsWith('#admin')) return 'admin'
@@ -52,6 +59,19 @@ function route() {
   return 'landing'
 }
 
+// Shown while a lazy route chunk downloads — the ZYAM POS wordmark plus
+// "Loading…" on the same midnight background, never a blank black screen.
+function Loading() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-midnight text-white">
+      <div className="font-display text-2xl font-extrabold tracking-tight">
+        ZYAM <span className="text-lime">POS</span>
+      </div>
+      <p className="mt-3 text-sm text-white/60">Loading…</p>
+    </div>
+  )
+}
+
 export default function App() {
   const [page, setPage] = useState(route())
 
@@ -73,23 +93,25 @@ export default function App() {
       {page === 'signup' && <Signup />}
       {page === 'login' && <Login />}
       {page === 'pin' && <PinLogin />}
-      {page === 'school-site' && <SchoolSite />}
-      {page === 'apply' && <AdmissionForm />}
-      {page === 'pos' && <Dashboard />}
-      {page === 'billing' && <Billing />}
-      {page === 'tables' && <Tables />}
-      {page === 'kot' && <Kot />}
-      {page === 'inventory' && <Inventory />}
-      {page === 'customers' && <Customers />}
-      {page === 'staff' && <Staff />}
-      {page === 'deals' && <Deals />}
-      {page === 'reports' && <Reports />}
-      {page === 'accounts' && <Accounts />}
-      {page === 'settings' && <Settings />}
-      {page === 'students' && <Students />}
-      {page === 'fees' && <Fees />}
-      {page === 'teachers' && <Teachers />}
-      {page === 'admin' && <Admin />}
+      <Suspense fallback={<Loading />}>
+        {page === 'school-site' && <SchoolSite />}
+        {page === 'apply' && <AdmissionForm />}
+        {page === 'pos' && <Dashboard />}
+        {page === 'billing' && <Billing />}
+        {page === 'tables' && <Tables />}
+        {page === 'kot' && <Kot />}
+        {page === 'inventory' && <Inventory />}
+        {page === 'customers' && <Customers />}
+        {page === 'staff' && <Staff />}
+        {page === 'deals' && <Deals />}
+        {page === 'reports' && <Reports />}
+        {page === 'accounts' && <Accounts />}
+        {page === 'settings' && <Settings />}
+        {page === 'students' && <Students />}
+        {page === 'fees' && <Fees />}
+        {page === 'teachers' && <Teachers />}
+        {page === 'admin' && <Admin />}
+      </Suspense>
     </div>
   )
 }
