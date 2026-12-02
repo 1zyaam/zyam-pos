@@ -334,11 +334,27 @@ export default function Admin() {
 
   const [chartMode, setChartMode] = useState('revenue')
 
+  // Slow connections can leave an admin RPC pending forever: no error, no
+  // data — the panel then shows empty cards with no message at all. Race
+  // every admin data call against a 30s timeout so a stall becomes a
+  // visible error + Retry instead of silent empty cards.
+  const ADMIN_RPC_TIMEOUT_MS = 30000
+  function withTimeout(promise, label) {
+    let timer
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${label} timed out — please check your connection and try again.`)),
+        ADMIN_RPC_TIMEOUT_MS,
+      )
+    })
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+  }
+
   async function loadBusinesses(tok) {
     setListLoading(true)
     setListError('')
     try {
-      const data = await adminListBusinesses(tok)
+      const data = await withTimeout(adminListBusinesses(tok), 'Loading clients')
       setBusinesses(Array.isArray(data) ? data : [])
     } catch (err) {
       if (isSessionExpired(err)) {
@@ -355,7 +371,7 @@ export default function Admin() {
 
   async function loadStats(tok) {
     try {
-      const data = await adminStats(tok)
+      const data = await withTimeout(adminStats(tok), 'Loading stats')
       setStats(data || null)
       setStatsError('')
     } catch (err) {
@@ -708,6 +724,10 @@ export default function Admin() {
     new_clients_30d: 0,
   }
 
+  // While the first load is still pending, show "…" — never 0. A zero shown
+  // during loading reads as "no data" and hides a stalled load.
+  const initialLoading = listLoading && businesses.length === 0 && stats === null
+
   const filtered = (() => {
     const q = search.trim().toLowerCase()
     if (!q) return businesses
@@ -900,7 +920,7 @@ export default function Admin() {
                   <div key={s.label} className="rounded-3xl border border-stone-200/80 bg-white p-4 shadow-sm transition hover:shadow-md">
                     <p className="text-xs font-bold uppercase tracking-wider text-stone-400">{s.label}</p>
                     <p className="mt-1 text-3xl font-extrabold text-emerald-700">
-                      <CountUp value={s.value} />
+                      {initialLoading ? <span className="tnum">…</span> : <CountUp value={s.value} />}
                     </p>
                     {s.online && (
                       <p className="mt-1 text-xs font-semibold text-stone-400">
@@ -925,7 +945,7 @@ export default function Admin() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-wider text-emerald-100">This month</p>
-                        <p className="mt-1 text-3xl font-extrabold tnum">{fmtRs(totals.revenue_this_month)}</p>
+                        <p className="mt-1 text-3xl font-extrabold tnum">{initialLoading ? '…' : fmtRs(totals.revenue_this_month)}</p>
                         <p className="mt-1 text-sm text-emerald-100">Revenue · all clients</p>
                       </div>
                       <span className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold">LIVE</span>
@@ -934,13 +954,13 @@ export default function Admin() {
                       <div className="rounded-2xl bg-white/10 p-3">
                         <p className="text-xs font-semibold text-emerald-100">Total orders</p>
                         <p className="mt-0.5 text-xl font-extrabold tnum">
-                          <CountUp value={totals.total_orders} />
+                          {initialLoading ? '…' : <CountUp value={totals.total_orders} />}
                         </p>
                       </div>
                       <div className="rounded-2xl bg-white/10 p-3">
                         <p className="text-xs font-semibold text-emerald-100">New clients · 30d</p>
                         <p className="mt-0.5 text-xl font-extrabold tnum">
-                          <CountUp value={totals.new_clients_30d} />
+                          {initialLoading ? '…' : <CountUp value={totals.new_clients_30d} />}
                         </p>
                       </div>
                     </div>
@@ -1046,7 +1066,7 @@ export default function Admin() {
                       <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">All clients</span>
                     </div>
                     <p className="mt-2 text-3xl font-extrabold text-stone-900 tnum">
-                      <CountUp value={totals.total_revenue} prefix="Rs " decimals={2} />
+                      {initialLoading ? '…' : <CountUp value={totals.total_revenue} prefix="Rs " decimals={2} />}
                     </p>
                     {revenueMonths.length > 0 && (
                       <div className="mt-3">
