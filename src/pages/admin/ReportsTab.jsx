@@ -6,10 +6,10 @@ import { BarChart, CountUp, PresenceBadge } from './widgets'
 export default function ReportsTab({ ctx }) {
   const { stats, statsError, nowMs, totals, statsTimedOut, revenueMonths, methodBreakdown, revenueByBusiness } = ctx
   return (
-<div className="animate-fade-up space-y-5">
+<div className="space-y-5">
   <div>
     <h1 className="font-display text-3xl font-extrabold tracking-tight">Reports</h1>
-    <p className="mt-0.5 text-sm text-stone-500">Revenue across all clients · real sales data</p>
+    <p className="mt-0.5 text-sm text-stone-700">Revenue across all clients · real sales data</p>
   </div>
   {!stats ? (
     <p className="rounded-3xl border border-amber-200 bg-amber-50 px-4 py-6 text-sm text-amber-800 shadow-sm">
@@ -22,36 +22,36 @@ export default function ReportsTab({ ctx }) {
     <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wider text-stone-500">Total revenue</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-stone-700">Total revenue</p>
           <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">{totals.total_revenue == null ? '…' : fmtRs(totals.total_revenue)}</p>
-          <p className="mt-1 text-xs text-stone-500">All time · paid orders</p>
+          <p className="mt-1 text-xs text-stone-700">All time · paid orders</p>
         </div>
         <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wider text-stone-500">This month</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-stone-700">This month</p>
           <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">{totals.revenue_this_month == null ? '…' : fmtRs(totals.revenue_this_month)}</p>
-          <p className="mt-1 text-xs text-stone-500">{new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</p>
+          <p className="mt-1 text-xs text-stone-700">{new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</p>
         </div>
         <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wider text-stone-500">Total orders</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-stone-700">Total orders</p>
           <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">
             {totals.total_orders == null ? '…' : <CountUp value={totals.total_orders} />}
           </p>
-          <p className="mt-1 text-xs text-stone-500">All clients combined</p>
+          <p className="mt-1 text-xs text-stone-700">All clients combined</p>
         </div>
         <div className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-wider text-stone-500">Online now</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-stone-700">Online now</p>
           <p className="mt-1 text-2xl font-extrabold text-emerald-700 tnum">
             <CountUp value={totals.online_now} />
           </p>
-          <p className="mt-1 text-xs text-stone-500">POS open in the last 2 minutes</p>
+          <p className="mt-1 text-xs text-stone-700">POS open in the last 2 minutes</p>
         </div>
       </div>
 
       <section className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
         <h2 className="text-base font-extrabold">Payment methods</h2>
-        <p className="text-xs text-stone-500">Totals across all clients</p>
+        <p className="text-xs text-stone-700">Totals across all clients</p>
         {methodBreakdown.length === 0 ? (
-          <p className="mt-4 text-sm text-stone-500">No payments recorded yet.</p>
+          <p className="mt-4 text-sm text-stone-700">No payments recorded yet.</p>
         ) : (
           <div className="mt-4 flex flex-wrap gap-2">
             {methodBreakdown.map((m) => (
@@ -68,7 +68,7 @@ export default function ReportsTab({ ctx }) {
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[480px] text-left text-sm">
             <thead>
-              <tr className="border-b border-stone-200 text-xs uppercase tracking-wider text-stone-500">
+              <tr className="border-b border-stone-200 text-xs uppercase tracking-wider text-stone-700">
                 <th className="py-2 pr-3 font-bold">Business</th>
                 <th className="py-2 pr-3 font-bold">Presence</th>
                 <th className="py-2 pr-3 font-bold">Mode</th>

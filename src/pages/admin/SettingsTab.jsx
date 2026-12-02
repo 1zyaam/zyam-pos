@@ -4,18 +4,18 @@
 export default function SettingsTab({ ctx }) {
   const { stats, detail, logout, statsTimedOut } = ctx
   return (
-<div className="animate-fade-up space-y-5">
+<div className="space-y-5">
   <div>
     <h1 className="font-display text-3xl font-extrabold tracking-tight">Settings</h1>
-    <p className="mt-0.5 text-sm text-stone-500">Master admin account &amp; panel status</p>
+    <p className="mt-0.5 text-sm text-stone-700">Master admin account &amp; panel status</p>
   </div>
 
   <section className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
     <h2 className="text-base font-extrabold">Admin account</h2>
     <dl className="mt-3 space-y-2 text-sm">
-      <div className="flex justify-between gap-2"><dt className="text-stone-500">Username</dt><dd className="font-semibold">admin</dd></div>
-      <div className="flex justify-between gap-2"><dt className="text-stone-500">Role</dt><dd className="font-semibold">Master Admin — Zyam Tech Agency only</dd></div>
-      <div className="flex justify-between gap-2"><dt className="text-stone-500">Session</dt><dd className="font-semibold">Token-based · expires automatically</dd></div>
+      <div className="flex justify-between gap-2"><dt className="text-stone-700">Username</dt><dd className="font-semibold">admin</dd></div>
+      <div className="flex justify-between gap-2"><dt className="text-stone-700">Role</dt><dd className="font-semibold">Master Admin — Zyam Tech Agency only</dd></div>
+      <div className="flex justify-between gap-2"><dt className="text-stone-700">Session</dt><dd className="font-semibold">Token-based · expires automatically</dd></div>
     </dl>
     <button
       onClick={logout}
@@ -46,7 +46,7 @@ export default function SettingsTab({ ctx }) {
         {' '}Until then, password-set and login-as-client show an error; everything else works.
       </p>
     )}
-    <p className="mt-3 text-sm text-stone-500">
+    <p className="mt-3 text-sm text-stone-700">
       Security: existing client passwords and PINs are bcrypt hashes — nobody can display
       them, not even this panel. Setting a new one shows it once. Freeze never deletes data.
     </p>

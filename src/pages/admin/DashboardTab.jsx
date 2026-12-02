@@ -6,7 +6,7 @@ import { AreaChart, BarChart, CountUp, PresenceBadge } from './widgets'
 export default function DashboardTab({ ctx }) {
   const { businesses, stats, statsError, statsLoading, chartMode, setChartMode, nowMs, setTab, openActivityTab, listStats, totals, initialLoading, statsTimedOut, revenueMonths, recentPayments, trialEnding, revenueByBusiness, todayLabel } = ctx
   return (
-<div className="animate-fade-up space-y-5">
+<div className="space-y-5">
   {/* Welcome row */}
   <div className="flex flex-wrap items-center gap-3">
     <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Welcome Back, Zyam</h1>
@@ -33,12 +33,12 @@ export default function DashboardTab({ ctx }) {
       { label: 'Online now', value: totals.online_now, online: true },
     ].map((s) => (
       <div key={s.label} className="rounded-3xl border border-stone-200/80 bg-white p-4 shadow-sm transition hover:shadow-md">
-        <p className="text-xs font-bold uppercase tracking-wider text-stone-500">{s.label}</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-stone-700">{s.label}</p>
         <p className="mt-1 text-3xl font-extrabold text-emerald-700">
           {initialLoading ? <span className="tnum">…</span> : <CountUp value={s.value} />}
         </p>
         {s.online && (
-          <p className="mt-1 text-xs font-semibold text-stone-500">
+          <p className="mt-1 text-xs font-semibold text-stone-700">
             {listStats.online} of {listStats.total} POS open right now
           </p>
         )}
@@ -88,16 +88,16 @@ export default function DashboardTab({ ctx }) {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-extrabold">Recent payments</h2>
-            <p className="text-xs text-stone-500">Latest paid orders · all clients</p>
+            <p className="text-xs text-stone-700">Latest paid orders · all clients</p>
           </div>
           <button onClick={() => setTab('reports')} className="text-xs font-bold text-emerald-700 hover:underline">Reports →</button>
         </div>
         {stats === null ? (
-          <p className="mt-4 text-sm text-stone-500">
+          <p className="mt-4 text-sm text-stone-700">
             {statsLoading ? 'Loading…' : 'Stats unavailable — see the note above.'}
           </p>
         ) : recentPayments.length === 0 ? (
-          <p className="mt-4 text-sm text-stone-500">No payments recorded yet.</p>
+          <p className="mt-4 text-sm text-stone-700">No payments recorded yet.</p>
         ) : (
           <ul className="mt-4 space-y-3">
             {recentPayments.slice(0, 5).map((p, i) => (
@@ -107,7 +107,7 @@ export default function DashboardTab({ ctx }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold">{p.business_name}</p>
-                  <p className="text-xs text-stone-500">
+                  <p className="text-xs text-stone-700">
                     Order #{p.order_no} · {p.method} · {fmtDateTime(p.created_at)}
                   </p>
                 </div>
@@ -125,7 +125,7 @@ export default function DashboardTab({ ctx }) {
         <div className="flex flex-wrap items-center gap-2">
           <div>
             <h2 className="text-base font-extrabold">Revenue</h2>
-            <p className="text-xs text-stone-500">Last 6 months · real sales</p>
+            <p className="text-xs text-stone-700">Last 6 months · real sales</p>
           </div>
           <div className="ml-auto flex rounded-full bg-stone-100 p-1">
             {[
@@ -136,7 +136,7 @@ export default function DashboardTab({ ctx }) {
                 key={m.key}
                 onClick={() => setChartMode(m.key)}
                 className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                  chartMode === m.key ? 'bg-emerald-600 text-white shadow-sm' : 'text-stone-500 hover:text-stone-800'
+                  chartMode === m.key ? 'bg-emerald-600 text-white shadow-sm' : 'text-stone-700 hover:text-stone-800'
                 }`}
               >
                 {m.label}
@@ -145,7 +145,7 @@ export default function DashboardTab({ ctx }) {
           </div>
         </div>
         {revenueMonths.length === 0 ? (
-          <p className="mt-4 text-sm text-stone-500">
+          <p className="mt-4 text-sm text-stone-700">
             {stats === null
               ? statsTimedOut
                 ? 'Stats timed out — check your connection and press Refresh.'
@@ -161,9 +161,9 @@ export default function DashboardTab({ ctx }) {
 
       <section className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
         <h2 className="text-base font-extrabold">Trials ending soon</h2>
-        <p className="text-xs text-stone-500">Next 14 days — follow up before they freeze</p>
+        <p className="text-xs text-stone-700">Next 14 days — follow up before they freeze</p>
         {trialEnding.length === 0 ? (
-          <p className="mt-4 text-sm text-stone-500">No trials ending in the next 14 days.</p>
+          <p className="mt-4 text-sm text-stone-700">No trials ending in the next 14 days.</p>
         ) : (
           <ul className="mt-4 space-y-3">
             {trialEnding.map((t) => (
@@ -173,7 +173,7 @@ export default function DashboardTab({ ctx }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold">{t.business_name}</p>
-                  <p className="text-xs text-stone-500">Trial ends {fmtDate(t.trial_ends_at)}</p>
+                  <p className="text-xs text-stone-700">Trial ends {fmtDate(t.trial_ends_at)}</p>
                 </div>
                 <PresenceBadge lastSeenAt={t.last_seen_at} nowMs={nowMs} />
               </li>
@@ -189,7 +189,7 @@ export default function DashboardTab({ ctx }) {
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-extrabold">Total revenue</h2>
-            <p className="text-xs text-stone-500">All time · paid orders</p>
+            <p className="text-xs text-stone-700">All time · paid orders</p>
           </div>
           <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">All clients</span>
         </div>
@@ -219,9 +219,9 @@ export default function DashboardTab({ ctx }) {
 
       <section className="rounded-3xl border border-stone-200/80 bg-white p-5 shadow-sm">
         <h2 className="text-base font-extrabold">Top businesses</h2>
-        <p className="text-xs text-stone-500">By revenue · paid orders</p>
+        <p className="text-xs text-stone-700">By revenue · paid orders</p>
         {revenueByBusiness.length === 0 ? (
-          <p className="mt-4 text-sm text-stone-500">No revenue yet.</p>
+          <p className="mt-4 text-sm text-stone-700">No revenue yet.</p>
         ) : (
           <ul className="mt-4 space-y-3">
             {revenueByBusiness.slice(0, 5).map((b) => (
@@ -231,7 +231,7 @@ export default function DashboardTab({ ctx }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold">{b.business_name}</p>
-                  <p className="text-xs text-stone-500">
+                  <p className="text-xs text-stone-700">
                     {modeLabel(b.mode)} · {b.orders} orders
                   </p>
                 </div>

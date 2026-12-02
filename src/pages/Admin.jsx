@@ -550,7 +550,7 @@ export default function Admin() {
           <div className="animate-drift-slow absolute -bottom-32 left-1/3 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
         </div>
 
-        <div className="animate-fade-up relative w-full max-w-md">
+        <div className="relative w-full max-w-md">
           {/* Frosted glass card */}
           <div className="rounded-3xl border border-white/10 bg-white/[0.06] p-8 shadow-2xl shadow-black/50 backdrop-blur-xl">
             <div className="flex items-center gap-3">
@@ -634,7 +634,7 @@ export default function Admin() {
                 key={item.key}
                 onClick={() => setTab(item.key)}
                 className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition ${
-                  tab === item.key ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-800'
+                  tab === item.key ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-700 hover:text-stone-800'
                 }`}
               >
                 {item.label}
@@ -684,7 +684,7 @@ export default function Admin() {
               title={item.label}
               aria-label={item.label}
               className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                tab === item.key ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-stone-500 hover:bg-stone-100'
+                tab === item.key ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-stone-700 hover:bg-stone-100'
               }`}
             >
               <RailIcon kind={item.key} active={tab === item.key} />
@@ -694,7 +694,7 @@ export default function Admin() {
 
         <main className="min-w-0 flex-1">
           {actionMsg && (
-            <p className="mb-4 animate-fade-up rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{actionMsg}</p>
+            <p className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{actionMsg}</p>
           )}
           {listError && (
             <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -703,7 +703,7 @@ export default function Admin() {
             </div>
           )}
 
-          <Suspense fallback={<p className="text-sm text-stone-500">Loading…</p>}>
+          <Suspense fallback={<p className="text-sm text-stone-700">Loading…</p>}>
             {tab === 'dashboard' && <DashboardTab ctx={ctx} />}
             {tab === 'clients' && <ClientsTab ctx={ctx} />}
             {tab === 'reports' && <ReportsTab ctx={ctx} />}

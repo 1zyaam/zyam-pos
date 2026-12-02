@@ -54,7 +54,7 @@ export function PresenceBadge({ lastSeenAt, nowMs }) {
     )
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-500 ring-1 ring-stone-200">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-700 ring-1 ring-stone-200">
       <span className="inline-block h-2 w-2 rounded-full bg-stone-400" />
       Offline · {relTime(lastSeenAt, nowMs)}
     </span>
@@ -76,7 +76,7 @@ export function BarChart({ months, mode }) {
     <div className="flex items-end gap-2 sm:gap-3" style={{ height: 190 }}>
       {(months || []).map((d, i) => (
         <div key={d.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
-          <span className="text-[11px] font-bold text-stone-500 tnum" title={d.label}>
+          <span className="text-[11px] font-bold text-stone-700 tnum" title={d.label}>
             {mode === 'revenue' ? fmtRs(values[i]) : values[i]}
           </span>
           <div
@@ -86,7 +86,7 @@ export function BarChart({ months, mode }) {
               i === maxIdx && values[i] > 0 ? 'bg-emerald-600' : 'bg-emerald-600/25'
             }`}
           />
-          <span className="text-[11px] font-semibold text-stone-500">{d.month}</span>
+          <span className="text-[11px] font-semibold text-stone-700">{d.month}</span>
         </div>
       ))}
     </div>
@@ -108,7 +108,7 @@ export function AreaChart({ months }) {
   const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
   const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${h} L${pts[0][0].toFixed(1)},${h} Z`
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full animate-fade-up" role="img" aria-label="Monthly revenue area chart">
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label="Monthly revenue area chart">
       <defs>
         <linearGradient id="adminRevFill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#059669" stopOpacity="0.28" />
@@ -128,7 +128,7 @@ export function AreaChart({ months }) {
 
 // Tiny inline SVG icons for the left rail (no emoji, no icon font).
 export function RailIcon({ kind, active }) {
-  const cls = active ? 'text-white' : 'text-stone-500'
+  const cls = active ? 'text-white' : 'text-stone-700'
   const common = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', className: cls, 'aria-hidden': true }
   switch (kind) {
     case 'dashboard':
