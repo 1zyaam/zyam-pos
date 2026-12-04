@@ -39,10 +39,12 @@ await shot(page, '01-landing')
 await page.getByRole('button', { name: /Try the demo/i }).click()
 await page.waitForTimeout(1200)
 check('demo entry: dashboard opens', page.url().includes('#/pos'), page.url())
+await page.getByText('This is only a demo version').waitFor({ timeout: 15000 }).catch(() => {})
 check('demo banner visible', await page.getByText('This is only a demo version').isVisible())
 await shot(page, '02-dashboard')
 
 // ---------- 2. PosNav: Customers tab visible (posMenu default fix) ----------
+await page.getByRole('link', { name: 'Customers', exact: true }).first().waitFor({ timeout: 15000 }).catch(() => {})
 check('sidebar: Customers visible', await page.getByRole('link', { name: 'Customers', exact: true }).first().isVisible().catch(() => false)
   || await page.locator('nav >> text=Customers').first().isVisible().catch(() => false))
 
@@ -106,6 +108,7 @@ const kotLabel = await page.getByRole('button', { name: /Sent — KOT/ }).textCo
 check('kitchen: sent, shows KOT number', !!kotLabel, kotLabel || 'no KOT label')
 await page.goto(BASE + '#/pos/kot', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
+await page.getByText('Chicken Biryani').first().waitFor({ timeout: 15000 }).catch(() => {})
 const kotText = await page.locator('body').innerText()
 check('KOT board shows the ticket', /Chicken Biryani/.test(kotText))
 await shot(page, '05-kot-board')
@@ -113,6 +116,7 @@ await shot(page, '05-kot-board')
 // ---------- 5. Inventory: PO create + receive, expiry/wastage/movements ----------
 await page.goto(BASE + '#/pos/phx/inventory', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
+await page.getByRole('tab', { name: /Purchases/ }).waitFor({ timeout: 15000 }).catch(() => {})
 for (const tab of ['Purchases', 'Expiry', 'Wastage', 'Movements']) {
   check(`inventory tab renders: ${tab}`, await page.getByRole('tab', { name: new RegExp(tab) }).isVisible().catch(() => false))
 }
@@ -183,6 +187,7 @@ await shot(page, '09-gst-report')
 // ---------- 8. Settings: font picker + real Close Day ----------
 await page.goto(BASE + '#/pos/settings', { waitUntil: 'networkidle' })
 await page.waitForTimeout(700)
+await page.locator('option', { hasText: 'Manrope (default)' }).first().waitFor({ timeout: 15000 }).catch(() => {})
 check('settings: font picker present', (await page.locator('option', { hasText: 'Manrope (default)' }).count()) > 0)
 for (const step of ['1. Close open orders', '2. Reconcile tills', '3. Confirm time cards', '4. Day summary']) {
   await page.getByRole('button', { name: step }).click().catch(() => {})
