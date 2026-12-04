@@ -1,0 +1,56 @@
+// ZYAM POS v4 — Phoenix-parity nav labels (English).
+// Convention: every phx-*-en.js file exports `export const phx = {...}` and is
+// deep-merged into the `en` dict under key `phx` (see src/lib/i18n/index.js).
+// Every key here MUST have a matching key in phx-nav-ur.js (0 gaps).
+// ZYAM POS wording only — never Phoenix's name/logo/exact wording.
+export const phx = {
+  nav: {
+    today: 'Today',
+    reports: 'Reports',
+    profit: 'Profit',
+    alerts: 'Alerts',
+    rewards: 'Loyalty & gift cards',
+    deals: 'Deals',
+    website: 'Your website',
+    whatsapp: 'WhatsApp orders',
+    menu: 'Menu',
+    inventory: 'Inventory',
+    materials: 'Raw materials',
+    products: 'Products',
+    staff: 'Staff',
+    attendance: 'Attendance & salary',
+    riders: 'Riders',
+    udhaar: 'Customers & khata',
+    accounts: 'Accounts',
+    accounting: 'Accounting sync',
+    expenses: 'Expenses',
+    payroll: 'Payroll',
+    radar: 'Theft radar',
+    activity: 'Activity log',
+    orders: 'Orders kanban',
+    ordersNew: 'New order',
+    counter: 'Counter',
+    outlets: 'Outlets',
+    partners: 'Partners',
+    suppliers: 'Suppliers',
+    customize: 'Customize POS',
+    branches: 'Branches',
+    settings: 'Settings',
+    backup: 'Backup',
+    profile: 'My profile',
+  },
+  navGroups: {
+    overview: 'Overview',
+    sell: 'Sell',
+    productsStock: 'Products & stock',
+    people: 'People',
+    money: 'Money',
+    safety: 'Safety',
+    business: 'Business',
+  },
+  common: {
+    comingSoonTitle: 'Coming soon',
+    comingSoonBody: 'This screen is being built now — check back soon.',
+    phoenixSection: 'Back office',
+  },
+}

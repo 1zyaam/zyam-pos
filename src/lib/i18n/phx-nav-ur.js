@@ -1,0 +1,56 @@
+// ZYAM POS v4 — Phoenix-parity nav labels (Urdu).
+// Convention: every phx-*-ur.js file exports `export const phx = {...}` and is
+// deep-merged into the `ur` dict under key `phx` (see src/lib/i18n/index.js).
+// Every key here MUST have a matching key in phx-nav-en.js (0 gaps).
+// ZYAM POS wording only — never Phoenix's name/logo/exact wording.
+export const phx = {
+  nav: {
+    today: 'آج',
+    reports: 'رپورٹس',
+    profit: 'منافع',
+    alerts: 'انتباہات',
+    rewards: 'وفاداری اور گفٹ کارڈ',
+    deals: 'آفرز',
+    website: 'آپ کی ویب سائٹ',
+    whatsapp: 'واٹس ایپ آرڈرز',
+    menu: 'مینیو',
+    inventory: 'اسٹاک',
+    materials: 'خام مال',
+    products: 'مصنوعات',
+    staff: 'عملہ',
+    attendance: 'حاضری اور تنخواہ',
+    riders: 'رائڈرز',
+    udhaar: 'گاہک اور کھاتہ',
+    accounts: 'کھاتے',
+    accounting: 'اکاؤنٹنگ سنک',
+    expenses: 'اخراجات',
+    payroll: 'پے رول',
+    radar: 'چوری ریڈار',
+    activity: 'سرگرمی لاگ',
+    orders: 'آرڈر بورڈ',
+    ordersNew: 'نیا آرڈر',
+    counter: 'کاؤنٹر',
+    outlets: 'آؤٹ لیٹس',
+    partners: 'پارٹنرز',
+    suppliers: 'سپلائرز',
+    customize: 'پی او ایس ترتیب دیں',
+    branches: 'برانچز',
+    settings: 'ترتیبات',
+    backup: 'بیک اپ',
+    profile: 'میری پروفائل',
+  },
+  navGroups: {
+    overview: 'جائزہ',
+    sell: 'فروخت',
+    productsStock: 'مصنوعات اور اسٹاک',
+    people: 'افراد',
+    money: 'رقم',
+    safety: 'حفاظت',
+    business: 'کاروبار',
+  },
+  common: {
+    comingSoonTitle: 'جلد آ رہا ہے',
+    comingSoonBody: 'یہ اسکرین ابھی بنائی جا رہی ہے — جلد دوبارہ دیکھیں۔',
+    phoenixSection: 'بیک آفس',
+  },
+}

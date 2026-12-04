@@ -1,0 +1,23 @@
+// One-off Urdu-mode screenshot for v3 verification (same entry as e2e-demo).
+import { chromium } from 'playwright-core'
+const EXE = '/home/hatch/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell'
+const browser = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] })
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+const page = await ctx.newPage()
+await page.goto('http://localhost:4173/#/', { waitUntil: 'networkidle' })
+await page.getByRole('button', { name: 'Try the demo — no sign-up' }).click()
+await page.getByPlaceholder("Ali's Cafe").fill('Test Cafe')
+await page.getByPlaceholder('ali@cafe.pk').fill('test@cafe.pk')
+await page.getByPlaceholder('••••••••').fill('demo1234')
+await page.getByRole('button', { name: 'Open demo dashboard' }).click()
+await page.getByRole('button', { name: 'Got it — open dashboard' }).click()
+await page.waitForTimeout(800)
+await page.goto('http://localhost:4173/#/pos/settings', { waitUntil: 'networkidle' })
+await page.getByRole('button', { name: 'Urdu', exact: true }).click()
+await page.waitForTimeout(500)
+await page.goto('http://localhost:4173/#/pos', { waitUntil: 'networkidle' })
+await page.waitForTimeout(800)
+await page.screenshot({ path: '/home/hatch/workspace/zyam-pos-v3/verification/screenshots/pos-dashboard-urdu-1280.png' })
+const bodyText = await page.locator('body').innerText()
+console.log('URDU PRESENT:', /[\u0600-\u06FF]/.test(bodyText))
+await browser.close()

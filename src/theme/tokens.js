@@ -1,46 +1,34 @@
-// Zyam POS — design tokens (single source of truth; index.css @theme mirrors these).
-// Midnight + Lime. Lime is accent only (10-15% of screen).
-export const COLORS = {
-  midnight: '#0E0F13',
-  midnightSoft: '#17181D',
-  midnightCard: '#1D1F26',
-  paper: '#F7F7F5',
-  ink: '#141414',
+// ZYAM POS v2 — token names for JS (chart colours, payment-method whitelist).
+// Values mirror theme/tokens.css. Components never hard-code hex.
+export const TOKENS = {
   lime: '#C6F135',
-  limeDark: '#A8D61F',
-  ok: '#22C55E', // green = ok / free / done
-  warn: '#F59E0B', // amber = warning / pending
-  bad: '#EF4444', // red = urgent / out of stock
-  muted: '#6B7280', // grey = closed / off
+  limeHover: '#A8D92E',
+  limeInk: '#101613',
+  canvasDark: '#0F0F0F',
+  cardDark: '#1F1F1F',
+  inkDark: '#F4F4F1',
+  ink2Dark: '#A7A8A1',
+  canvasLight: '#F4F3EF',
+  inkLight: '#111827',
+  ink2Light: '#5C665F',
+  ok: '#22C55E',
+  okLight: '#16A34A',
+  warn: '#F59E0B',
+  warnLight: '#D97706',
+  bad: '#EF4444',
+  badLight: '#DC2626',
+  info: '#60A5FA',
+  infoLight: '#2563EB',
 }
 
-export const MOTION = {
-  fast: 150, // ms — item tap, chip toggle
-  normal: 200, // ms — panel open, total count-up
-  slow: 250, // ms — KOT card slide-in, toast slide-up
-  ease: 'cubic-bezier(0.22, 1, 0.36, 1)',
+// Payment methods — server whitelist order: Cash first in Pakistan.
+export const PAYMENT_METHODS = ['cash', 'jazzcash', 'easypaisa', 'card', 'raast', 'udhaar', 'points']
+export const PAYMENT_METHOD_LABELS = {
+  cash: 'Cash',
+  card: 'Card',
+  jazzcash: 'JazzCash',
+  easypaisa: 'Easypaisa',
+  raast: 'Raast',
+  udhaar: 'Udhaar',
+  points: 'Points',
 }
-
-export const BREAKPOINTS = {
-  mobile: '1-col bottom nav (<768px)',
-  tablet: '2-col, icons-only sidebar (768-1279px)',
-  desktop: '3-col (1280px+)',
-}
-
-// Payment methods — the ONLY methods the server accepts (14-hacks fix #6).
-export const PAYMENT_METHODS = [
-  'cash',
-  'card',
-  'easypaisa',
-  'jazzcash',
-  'raast',
-  'udhaar',
-  'points',
-]
-
-export const TRIAL_DAYS = 7
-export const MONTHLY_PRICE_PKR = 1500
-export const WHATSAPP_NUMBER = '923200025667'
-export const WHATSAPP_LINK = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
-  'Assalam-o-Alaikum! I want to start the 7-day free trial of Zyam POS.'
-)}`

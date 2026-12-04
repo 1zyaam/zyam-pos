@@ -1,0 +1,36 @@
+// One-off shots: Accounts P&L tab (Gauge + computed net profit) and Login demo box.
+import { chromium } from 'playwright-core'
+const EXE = '/home/hatch/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell'
+const browser = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] })
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+const page = await ctx.newPage()
+const errs = []
+page.on('pageerror', (e) => errs.push('pageerror: ' + e.message))
+page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()) })
+await page.goto('http://localhost:4173/#/', { waitUntil: 'networkidle' })
+await page.getByRole('button', { name: 'Try the demo — no sign-up' }).click()
+await page.getByPlaceholder("Ali's Cafe").fill('Test Cafe')
+await page.getByPlaceholder('ali@cafe.pk').fill('test@cafe.pk')
+await page.getByPlaceholder('••••••••').fill('demo1234')
+await page.getByRole('button', { name: 'Open demo dashboard' }).click()
+await page.getByRole('button', { name: 'Got it — open dashboard' }).click()
+await page.waitForTimeout(800)
+await page.goto('http://localhost:4173/#/pos/accounts', { waitUntil: 'networkidle' })
+await page.getByRole('button', { name: 'Profit & loss', exact: true }).click()
+await page.waitForTimeout(1000)
+await page.screenshot({ path: '/home/hatch/workspace/zyam-pos-v3/verification/screenshots/pos-accounts-pnl-1280.png' })
+const pnlText = await page.locator('body').innerText()
+console.log('PNL net profit line present:', /Net profit/.test(pnlText), '| Margin gauge present:', /Profit margin/.test(pnlText))
+// Login page demo box
+await page.goto('http://localhost:4173/#/login', { waitUntil: 'networkidle' })
+await page.waitForTimeout(600)
+await page.screenshot({ path: '/home/hatch/workspace/zyam-pos-v3/verification/screenshots/login-demo-box-1280.png' })
+const loginText = await page.locator('body').innerText()
+console.log('LOGIN demo box present:', /Try the demo/.test(loginText), '| admin creds shown:', /Zyam@123/.test(loginText))
+// Landing mode chooser — new 19 modes
+await page.goto('http://localhost:4173/#/', { waitUntil: 'networkidle' })
+await page.waitForTimeout(600)
+const landingText = await page.locator('body').innerText()
+console.log('LANDING has Cafe:', /Cafe POS/.test(landingText), '| Laundry:', /Laundry POS/.test(landingText), '| Salon:', /Salon/.test(landingText), '| no Perfume mode:', !/Perfume POS/.test(landingText))
+console.log('ERRORS:', errs.length ? errs.join(' | ') : 'NONE')
+await browser.close()

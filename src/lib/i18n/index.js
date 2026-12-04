@@ -1,143 +1,82 @@
-// i18n — Urdu / English language system for the Zyam POS client app.
-// (2026-12-02, Zyam: language toggle in Settings.)
-//
-// Rules (Zyam, voice calls 2026-12-02 ~20:07 + ~20:08):
-// - English mode: 100% English everywhere — no Urdu/Roman-Urdu word mixed in.
-// - Urdu mode: 100% Urdu (Urdu script) everywhere — no English left over,
-//   except the "ZYAM POS" brand name, which stays as-is in both modes.
-// - Numbers in Urdu mode render in Urdu-Indic digits (۰۱۲۳۴۵۶۷۸۹) with the
-//   SAME values; English mode renders Western digits (0123456789).
-// - The choice persists per business in business.settings.language, plus
-//   localStorage so the landing/auth pages remember it too.
-// - Layout stays LTR in both modes (the Tailwind layout is LTR-oriented);
-//   Urdu text renders right-to-left inside its own runs via the bidi
-//   algorithm. Only the language + digit script change, never the layout.
-// - The Admin panel is the agency's own master panel and stays English.
-//
-// How it works: a tiny module-level store holds the current language.
-// useLang() subscribes components to it (so toggling re-renders the page),
-// and useBusiness() also subscribes (so every POS page re-renders on
-// toggle). fmtRs/fmtNum/fmtDate read the store directly, so every existing
-// call site becomes language-aware with no per-site change. All UI strings
-// go through t('page.key') — see the dict modules in this folder.
-import { useEffect, useState } from 'react'
+// ZYAM POS v2 — i18n: t('page.key') with English fallback (never show a raw key).
+// Urdu-Indic digits via formatNumber. Layout stays LTR in both languages.
+import { en } from './en.js'
+import { ur } from './ur.js'
 
-export const LANG_KEY = 'zyam-pos-lang'
-export const LANGS = ['en', 'ur']
+// ZYAM POS v4 — Phoenix-parity strings: every src/lib/i18n/phx-*-en.js /
+// phx-*-ur.js file exports `export const phx = {...}` and is deep-merged
+// into the en / ur dicts under key `phx`, so t('phx.nav.today') works in
+// both languages with the existing English fallback. Feature builders add
+// their own phx-*.js files (see PHOENIX-BUILD.md) — no index.js edit needed.
+const phxEnModules = import.meta.glob('./phx-*-en.js', { eager: true })
+const phxUrModules = import.meta.glob('./phx-*-ur.js', { eager: true })
+
+function deepMerge(target, source) {
+  for (const [k, v] of Object.entries(source)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') deepMerge(target[k], v)
+    else target[k] = v
+  }
+  return target
+}
+for (const mod of Object.values(phxEnModules)) if (mod.phx) deepMerge(en, { phx: mod.phx })
+for (const mod of Object.values(phxUrModules)) if (mod.phx) deepMerge(ur, { phx: mod.phx })
+
+const DICTS = { en, ur }
+let lang = 'en'
+try { lang = localStorage.getItem('zyam-pos-lang') || 'en' } catch { /* ignore */ }
+if (!DICTS[lang]) lang = 'en'
+
+const listeners = new Set()
+export function getLang() { return lang }
+export function setLang(next) {
+  if (!DICTS[next]) return
+  lang = next
+  try { localStorage.setItem('zyam-pos-lang', next) } catch { /* ignore */ }
+  document.documentElement.setAttribute('lang', next)
+  listeners.forEach((fn) => fn(next))
+}
+export function onLangChange(fn) { listeners.add(fn); return () => listeners.delete(fn) }
+
+function lookup(dict, path) {
+  return path.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), dict)
+}
+
+/** t('dashboard.todaySales') or t('dashboard.greeting', { name: 'Ali' }). English fallback. */
+export function t(path, vars) {
+  let s = lookup(DICTS[lang], path)
+  if (s === undefined) s = lookup(en, path)
+  if (s === undefined) return path // last resort — never crash; audit flags it
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
+  }
+  return s
+}
 
 const URDU_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
-export function toUrduDigits(value) {
-  return String(value ?? '').replace(/[0-9]/g, (d) => URDU_DIGITS[Number(d)])
+export function formatNumber(n) {
+  const s = Number(n ?? 0).toLocaleString('en-US')
+  if (lang !== 'ur') return s
+  return s.replace(/[0-9]/g, (d) => URDU_DIGITS[Number(d)])
 }
 
-function storedLang() {
-  try {
-    const v = localStorage.getItem(LANG_KEY)
-    if (v === 'en' || v === 'ur') return v
-  } catch { /* ignore */ }
-  return 'en'
+/** Money: Rs in English, روپے in Urdu. Numbers stay LTR within Urdu text. */
+export function formatMoney(n) {
+  const num = formatNumber(Math.round(Number(n ?? 0)))
+  return lang === 'ur' ? `روپے ${num}` : `Rs ${num}`
 }
 
-let currentLang = typeof localStorage !== 'undefined' ? storedLang() : 'en'
-const listeners = new Set()
-
-export function getLang() {
-  return currentLang
-}
-
-export function setLang(lang) {
-  const next = lang === 'ur' ? 'ur' : 'en'
-  if (next === currentLang) return
-  currentLang = next
-  try { localStorage.setItem(LANG_KEY, next) } catch { /* ignore */ }
-  for (const fn of listeners) fn(next)
-}
-
-export function subscribeLang(fn) {
-  listeners.add(fn)
-  return () => listeners.delete(fn)
-}
-
-// --- Dictionaries (merged from the modules in this folder) --------------
-import { dict as commonDict } from './common'
-import { dict as authDict } from './auth'
-import { dict as posADict } from './posA'
-import { dict as posBDict } from './posB'
-import { dict as schoolDict } from './school'
-
-const DICT = { en: {}, ur: {} }
-for (const mod of [commonDict, authDict, posADict, posBDict, schoolDict]) {
-  Object.assign(DICT.en, mod.en || {})
-  Object.assign(DICT.ur, mod.ur || {})
-}
-
-// --- Number / money / date formatting (language-aware) -------------------
-export function formatNumber(value, lang = currentLang, opts = {}) {
-  const n = Number(value ?? 0)
-  if (!Number.isFinite(n)) return lang === 'ur' ? '۰' : '0'
-  const s = n.toLocaleString('en-PK', opts)
-  return lang === 'ur' ? toUrduDigits(s) : s
-}
-
-// Money: same value, 'Rs ' prefix in English, 'روپے ' in Urdu.
-export function formatRs(value, lang = currentLang) {
-  const n = Number(value ?? 0)
-  const num = Number.isFinite(n)
-    ? n.toLocaleString('en-PK', { maximumFractionDigits: 2 })
-    : '0'
-  return lang === 'ur' ? `روپے ${toUrduDigits(num)}` : `Rs ${num}`
-}
-
-const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const MONTHS_UR = ['جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون', 'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر']
-
-export function formatDate(value, lang = currentLang) {
-  if (!value) return lang === 'ur' ? '—' : '—'
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return '—'
-  const day = d.getDate()
-  const month = lang === 'ur' ? MONTHS_UR[d.getMonth()] : MONTHS_EN[d.getMonth()]
-  const year = d.getFullYear()
-  return lang === 'ur'
-    ? `${toUrduDigits(day)} ${month} ${toUrduDigits(year)}`
-    : `${day} ${month} ${year}`
-}
-
-export function formatDateTime(value, lang = currentLang) {
-  if (!value) return '—'
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return '—'
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  const time = `${hh}:${mm}`
-  return `${formatDate(value, lang)} ${lang === 'ur' ? toUrduDigits(time) : time}`
-}
-
-// --- Translate (defined AFTER the formatters: {number} vars call
-// formatNumber, so no forward reference exists) ------------------------
-export function t(key, vars = {}, lang = currentLang) {
-  const table = DICT[lang] || {}
-  let s = table[key] ?? DICT.en[key] ?? key
-  return String(s).replace(/\{(\w+)\}/g, (_, name) => {
-    const v = vars[name]
-    if (v == null) return ''
-    if (typeof v === 'number') return formatNumber(v, lang)
-    return String(v)
-  })
-}
-
-// --- React hook: subscribes the component to language changes ------------
-export function useLang() {
-  const [lang, setLangState] = useState(getLang())
-  useEffect(() => subscribeLang(setLangState), [])
-  return {
-    lang,
-    setLang,
-    dir: 'ltr',
-    t: (key, vars) => t(key, vars, lang),
-    fmtRs: (n) => formatRs(n, lang),
-    fmtNum: (n, opts) => formatNumber(n, lang, opts),
-    fmtDate: (v) => formatDate(v, lang),
-    fmtDateTime: (v) => formatDateTime(v, lang),
+const URDU_MONTHS = ['جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون', 'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر']
+export function formatDate(d) {
+  const date = d instanceof Date ? d : new Date(d)
+  if (lang === 'ur') {
+    return `${formatNumber(date.getDate())} ${URDU_MONTHS[date.getMonth()]} ${formatNumber(date.getFullYear())}`
   }
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+export function formatTime(d) {
+  const date = d instanceof Date ? d : new Date(d)
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  return lang === 'ur' ? `${formatNumber(hh)}:${formatNumber(mm)}` : `${hh}:${mm}`
 }

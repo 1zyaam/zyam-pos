@@ -1,656 +1,517 @@
-import { useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../lib/supabase'
-import { placeOrder, voidOrder, recordPayment } from '../../lib/api'
-import { useBusiness, fmtRs } from '../../hooks/useBusiness'
-import { useLang } from '../../lib/i18n'
-import PosNav from '../../components/PosNav'
-import Receipt from '../../components/Receipt'
-import { ConfirmModal } from '../../components/Modal.jsx'
-import EmptyState from '../../components/EmptyState.jsx'
-import { Icon } from '../../components/icons'
+// ZYAM POS v2 — Sell screen (DESIGN-BRIEF §6): fixed 3-zone register.
+// Zone 1 product grid · Zone 2 live ticket · Zone 3 pinned Pay bar.
+// 3–5 taps to a sale. Payment screen: 4 figures, 7 methods, keypad, quick amounts.
+// GST own line, editable + restorable. Offline: queue + banner count.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { t, formatMoney, formatTime } from '../../lib/i18n/index.js'
+import { listProducts, listCategories, listOrders, listCustomers, placeOrder, voidOrder, recordPayment, getPinSession, isDemo } from '../../lib/data.js'
+import { demoStore } from '../../lib/demo.js'
+import { rpc } from '../../lib/rpc.js'
+import { enqueueOrder, isOnline } from '../../lib/offline.js'
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../theme/tokens.js'
+import { Button } from '../../components/Button.jsx'
+import { Icon } from '../../components/icons.jsx'
+import { Modal, ConfirmModal, Field, TextInput, Select } from '../../components/Modal.jsx'
+import { Receipt } from '../../components/Receipt.jsx'
+import { StatusPill, orderStatusTone } from '../../components/Table.jsx'
+import { pushToast, CountUp } from '../../components/feedback.jsx'
+import { Skeleton } from '../../components/feedback.jsx'
 
-// Billing — REAL products from Supabase. The server (place_order) re-prices
-// every line from its own products table, applies the best single deal and
-// records real costs. The client total below is only an estimate — the
-// SERVER total in the receipt is final.
-// Language (i18n, 2026-12-02): every label/message goes through t();
-// counts render with fmtNum so Urdu mode shows Urdu-Indic digits.
-const PAYMENT_METHODS = [
-  { value: 'cash', labelKey: 'bill.pay_cash' },
-  { value: 'card', labelKey: 'bill.pay_card' },
-  { value: 'easypaisa', labelKey: 'bill.pay_easypaisa' },
-  { value: 'jazzcash', labelKey: 'bill.pay_jazzcash' },
-  { value: 'raast', labelKey: 'bill.pay_raast' },
-  { value: 'udhaar', labelKey: 'bill.pay_udhaar' },
-  { value: 'points', labelKey: 'bill.pay_points' },
-]
+const CATEGORY_COLORS = ['#22C55E', '#60A5FA', '#F59E0B', '#C6F135', '#EF4444']
 
-const ORDER_TYPES = [
-  { value: 'dinein', labelKey: 'bill.type_dinein' },
-  { value: 'takeaway', labelKey: 'bill.type_takeaway' },
-  { value: 'delivery', labelKey: 'bill.type_delivery' },
-  { value: 'whatsapp', labelKey: 'bill.type_whatsapp' },
-]
-
-function tableParamFromHash() {
-  const hash = window.location.hash || ''
-  const q = hash.split('?')[1]
-  if (!q) return ''
-  try { return new URLSearchParams(q).get('table') || '' } catch { return '' }
-}
-
-export default function Billing() {
-  const { business, businesses, switchBusiness, pinSession, loading, error } = useBusiness()
-  const { t, fmtNum, fmtDateTime } = useLang()
-  const [products, setProducts] = useState([])
+export default function Billing({ business, tableId }) {
+  const [products, setProducts] = useState(null)
   const [categories, setCategories] = useState([])
-  const [tables, setTables] = useState([])
-  const [search, setSearch] = useState('')
-  const [catFilter, setCatFilter] = useState('all')
-  const [cart, setCart] = useState({})
-  const [orderType, setOrderType] = useState('dinein')
-  const [tableId, setTableId] = useState('')
-  const [waiter, setWaiter] = useState('')
-  // Delivery boy — delivery orders only; stored server-side in
-  // orders.rider_name via place_order p_delivery_boy (migration 013).
-  const [deliveryBoy, setDeliveryBoy] = useState('')
-  // Void confirm target: null | 'receipt' | <order id>. The ConfirmModal
-  // asks first; the actual void runs only from its onConfirm.
-  const [voidTarget, setVoidTarget] = useState(null)
-  const [method, setMethod] = useState('cash')
-  const [customers, setCustomers] = useState([])
-  const [customerId, setCustomerId] = useState('')
-  const [msg, setMsg] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [receipt, setReceipt] = useState(null)
-  const [receiptLines, setReceiptLines] = useState([])
-  const [voided, setVoided] = useState(false)
-  const [loadError, setLoadError] = useState('')
-  // Orders list — every order for this business (today first), so open
-  // orders can be voided or settled from the UI instead of being stuck.
   const [orders, setOrders] = useState([])
-  const [ordersMsg, setOrdersMsg] = useState('')
-  const [settleId, setSettleId] = useState(null)
-  const [settleMethod, setSettleMethod] = useState('cash')
-  const [settleAmount, setSettleAmount] = useState('')
-  const [settleCustomerId, setSettleCustomerId] = useState('')
-  const [settleBusy, setSettleBusy] = useState(false)
-
-  // Translated labels with a data fallback (never show a raw key).
-  function methodLabel(value) {
-    const m = PAYMENT_METHODS.find((x) => x.value === value)
-    if (!m) return value
-    const s = t(m.labelKey)
-    return s === m.labelKey ? value : s
-  }
-  function typeLabel(value) {
-    const m = ORDER_TYPES.find((x) => x.value === value)
-    if (!m) return value
-    const s = t(m.labelKey)
-    return s === m.labelKey ? value : s
-  }
-  function statusLabel(value) {
-    const k = `bill.status_${value || ''}`
-    const s = t(k)
-    return s === k ? value : s
-  }
+  const [customers, setCustomers] = useState([])
+  const [search, setSearch] = useState('')
+  const [cat, setCat] = useState('All')
+  const [cart, setCart] = useState([])
+  const [type, setType] = useState('dinein')
+  const [table, setTable] = useState(tableId || '')
+  const [waiter, setWaiter] = useState('')
+  const [rider, setRider] = useState('')
+  const [customerId, setCustomerId] = useState('')
+  const [payOpen, setPayOpen] = useState(false)
+  // Split payment: 1+ lines of { method, amount }. Lines must sum to the
+  // order total; a line can be auto-filled with the remainder.
+  const [payLines, setPayLines] = useState([{ id: 1, method: 'cash', amount: 0 }])
+  const payLineId = useRef(2)
+  const [tendered, setTendered] = useState('')
+  const [modifierSize, setModifierSize] = useState('Regular')
+  // Kitchen ticket created by "Send to kitchen" (real KOT row / open order).
+  const [sentKot, setSentKot] = useState(null)
+  const [sentCartKey, setSentCartKey] = useState('')
+  const [sendingKot, setSendingKot] = useState(false)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [doneOrder, setDoneOrder] = useState(null)
+  const [voidTarget, setVoidTarget] = useState(null)
+  const [modifier, setModifier] = useState(null)
+  // GST comes from the business branding (Settings → GST rate). The server
+  // charges ITS total from branding.tax_rate + its own best deal — the till
+  // never invents its own discount or tax rate, so the estimate stays honest.
+  const gstRate = business?.branding?.tax_rate ?? 0.05
+  const pinSession = getPinSession()
+  const readOnly = !!pinSession
 
   useEffect(() => {
-    setTableId(tableParamFromHash())
-  }, [])
+    if (!business) return undefined
+    let alive = true
+    listProducts(business.id).then((p) => { if (alive) setProducts(p) }).catch(() => { if (alive) setProducts([]) })
+    listCategories(business.id).then((c) => { if (alive) setCategories(c) }).catch(() => {})
+    listOrders(business.id, 30).then((o) => { if (alive) setOrders(o) }).catch(() => {})
+    listCustomers(business.id).then((c) => { if (alive) setCustomers(c) }).catch(() => {})
+    return () => { alive = false }
+  }, [business])
 
-  useEffect(() => {
-    if (!business?.id || pinSession) return
-    let cancelled = false
-    async function load() {
-      try {
-        const [{ data: prods, error: perr }, { data: cats }, { data: tbls }, { data: custs }] = await Promise.all([
-          supabase.from('products').select('id, name, price, cost, stock, low_stock_at, category_id, active').eq('business_id', business.id).eq('active', true).gt('price', 0).order('name'),
-          supabase.from('categories').select('id, name').eq('business_id', business.id).order('sort_order').order('name'),
-          supabase.from('pos_tables').select('id, label, status').eq('business_id', business.id).order('label'),
-          supabase.from('customers').select('id, name').eq('business_id', business.id).order('name'),
-        ])
-        if (perr) throw perr
-        if (cancelled) return
-        setProducts(prods || [])
-        setCategories(cats || [])
-        setTables(tbls || [])
-        setCustomers(custs || [])
-        refreshOrders()
-      } catch (e) {
-        if (!cancelled) setLoadError(e.message || t('bill.load_products_failed'))
-      }
-    }
-    load()
-    return () => { cancelled = true }
-  }, [business?.id, pinSession])
-
-  // Reload the menu grid after an order/void — the grid used to keep
-  // showing the old stock (e.g. 23 after a void restored it to 24).
-  async function refreshProducts() {
-    if (!business?.id) return
-    try {
-      const { data: prods } = await supabase.from('products').select('id, name, price, cost, stock, low_stock_at, category_id, active').eq('business_id', business.id).eq('active', true).gt('price', 0).order('name')
-      if (prods) setProducts(prods)
-    } catch { /* stale stock display is cosmetic — never block billing */ }
-  }
-
-  async function refreshOrders() {
-    if (!business?.id) return
-    try {
-      const { data: ords, error: oerr } = await supabase
-        .from('orders').select('id, order_no, type, status, total, table_id, waiter_name, rider_name, created_at')
-        .eq('business_id', business.id).order('created_at', { ascending: false }).limit(30)
-      if (oerr) throw oerr
-      const ids = (ords || []).map((o) => o.id)
-      let paidByOrder = {}
-      if (ids.length) {
-        const { data: pays } = await supabase.from('payments').select('order_id, amount').in('order_id', ids)
-        for (const p of pays || []) paidByOrder[p.order_id] = (paidByOrder[p.order_id] || 0) + Number(p.amount || 0)
-      }
-      setOrders((ords || []).map((o) => ({ ...o, paid: paidByOrder[o.id] || 0 })))
-    } catch (e) {
-      setOrdersMsg(e.message || t('bill.load_orders_failed'))
-    }
-  }
-
-  const filtered = useMemo(() => {
+  const visible = useMemo(() => {
+    const list = (products || []).filter((p) => p.active !== false && p.price > 0)
     const q = search.trim().toLowerCase()
-    return products.filter((p) => {
-      if (catFilter !== 'all' && p.category_id !== catFilter) return false
-      if (q && !p.name.toLowerCase().includes(q)) return false
-      return true
+    return list.filter((p) => (cat === 'All' || p.category === cat || (p.category_id && categories.find((c) => c.id === p.category_id)?.name === cat)) && (!q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q)))
+  }, [products, categories, search, cat])
+
+  const subtotal = cart.reduce((a, l) => a + l.price * l.qty, 0)
+  const tax = Math.round(subtotal * gstRate)
+  const total = subtotal + tax
+  // Split-payment derived figures. "Cash received" only covers the cash
+  // lines — card / wallet lines are exact, so change comes from cash only.
+  const splitTotal = payLines.reduce((a, l) => a + (Number(l.amount) || 0), 0)
+  const splitRemaining = total - splitTotal
+  const cashPortion = payLines.filter((l) => l.method === 'cash').reduce((a, l) => a + (Number(l.amount) || 0), 0)
+  const tenderedNum = Number(tendered) || 0
+  const change = cashPortion > 0 ? Math.max(0, tenderedNum - cashPortion) : 0
+  const cartKey = JSON.stringify(cart.map((l) => [l.product_id, l.size || 'Regular', l.qty, l.price]))
+  // KOT only exists for restaurant-style modes (their sidebar has Tables + KOT).
+  const kotApplies = ['restaurant', 'cafe', 'fast_food'].includes(business?.mode ?? 'restaurant')
+
+  useEffect(() => { if (cart.length === 0) setSentKot(null) }, [cart.length])
+
+  // Large = the product's own large price when the data has one
+  // (priceLarge / a Large|Full variant), otherwise base +25% rounded.
+  const largePriceFor = (p) => {
+    if (p.priceLarge != null) return Math.round(Number(p.priceLarge))
+    if (p.price_large != null) return Math.round(Number(p.price_large))
+    const variant = (p.variants || []).find((v) => /large|full/i.test(v.label || ''))
+    if (variant) return Math.round(Number(variant.price))
+    return Math.round((Number(p.price) || 0) * 1.25)
+  }
+  const priceForSize = (p, size) => (size === 'Large' ? largePriceFor(p) : p.price)
+
+  const addToCart = (p, qty = 1, size = 'Regular') => {
+    if (readOnly) { pushToast(t('billing.pinReadOnly')); return }
+    if ((p.stock ?? 0) <= 0 && p.track_stock !== false) { pushToast(t('billing.outOfStock')); return }
+    const price = priceForSize(p, size)
+    setCart((c) => {
+      const found = c.find((l) => l.product_id === p.id && (l.size || 'Regular') === size)
+      if (found) return c.map((l) => (l.product_id === p.id && (l.size || 'Regular') === size ? { ...l, qty: Math.min(l.qty + qty, 99) } : l))
+      return [...c, { product_id: p.id, name: p.name, price, cost: p.cost || 0, qty, size }]
     })
-  }, [products, search, catFilter])
+  }
+  const lineKey = (l) => `${l.product_id}__${l.size || 'Regular'}`
+  const setQty = (key, qty) => {
+    if (qty <= 0) { setCart((c) => c.filter((l) => lineKey(l) !== key)); return }
+    setCart((c) => c.map((l) => (lineKey(l) === key ? { ...l, qty } : l)))
+  }
 
-  const lines = useMemo(
-    () => Object.entries(cart)
-      .map(([id, qty]) => ({ ...products.find((p) => p.id === id), qty }))
-      .filter((l) => l.id && l.qty > 0),
-    [cart, products]
-  )
-  const clientTotal = lines.reduce((s, l) => s + Number(l.price || 0) * l.qty, 0)
-
-  const add = (p) => setCart((c) => ({ ...c, [p.id]: (c[p.id] || 0) + 1 }))
-  const dec = (p) => setCart((c) => {
-    const next = { ...c }
-    next[p.id] = (next[p.id] || 0) - 1
-    if (next[p.id] <= 0) delete next[p.id]
-    return next
+  // --- Split-payment helpers -------------------------------------------
+  const splitPayments = () => payLines.map((l) => ({ method: l.method, amount: Math.round(Number(l.amount) || 0) }))
+  const updatePayLine = (id, patch) => setPayLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+  const addPayLine = () => setPayLines((ls) => [...ls, { id: payLineId.current++, method: 'card', amount: Math.max(0, total - ls.reduce((a, l) => a + (Number(l.amount) || 0), 0)) }])
+  const removePayLine = (id) => setPayLines((ls) => (ls.length > 1 ? ls.filter((l) => l.id !== id) : ls))
+  const fillRemainder = (id) => setPayLines((ls) => {
+    const others = ls.filter((l) => l.id !== id).reduce((a, l) => a + (Number(l.amount) || 0), 0)
+    return ls.map((l) => (l.id === id ? { ...l, amount: Math.max(0, total - others) } : l))
   })
-  const removeLine = (p) => setCart((c) => {
-    const next = { ...c }
-    delete next[p.id]
-    return next
-  })
+  const openPay = () => {
+    setPayLines([{ id: payLineId.current++, method: 'cash', amount: total }])
+    setTendered('')
+    setError('')
+    setPayOpen(true)
+  }
 
-  // Today's open/paid order per table — the table dropdown shows occupied
-  // tables with their order number (pos_tables.status alone goes stale).
-  const orderByTable = useMemo(() => {
-    const map = {}
-    for (const o of orders) {
-      if (o.table_id && (o.status === 'open' || o.status === 'paid') && !map[o.table_id]) map[o.table_id] = o
-    }
-    return map
-  }, [orders])
+  // Receipt lines show the chosen size (Receipt.jsx prints the name only).
+  const receiptItems = () => cart.map((l) => ({
+    ...l,
+    name: l.size === 'Large' ? `${l.name} (${t('billing.sizeLarge')})` : l.name,
+    line_total: l.price * l.qty,
+  }))
 
-  async function checkout() {
-    if (lines.length === 0 || busy) return
-    // Udhaar is credit: it MUST belong to a customer, otherwise the money
-    // is owed by nobody. The server enforces this too.
-    if (method === 'udhaar' && !customerId) {
-      setMsg(t('bill.udhaar_customer_required'))
-      return
-    }
-    // Points pay from the customer's real balance (server verifies +
-    // deducts), so Points also needs a customer.
-    if (method === 'points' && !customerId) {
-      setMsg(t('bill.points_customer_required'))
-      return
-    }
-    setBusy(true)
-    setMsg(t('bill.placing_msg'))
-    setReceipt(null)
-    setVoided(false)
+  // --- Send to kitchen: create a REAL KOT ticket, not a toast -----------
+  const sendToKitchen = async () => {
+    if (cart.length === 0 || readOnly || sendingKot) return
+    if (sentKot) { pushToast(t('billing.kotAlreadySent', { no: sentKot.orderNo })); return }
+    setSendingKot(true)
     try {
-      const res = await placeOrder({
-        p_business_id: business.id,
-        p_branch_id: null,
-        p_type: orderType,
-        p_table_id: orderType === 'dinein' && tableId ? tableId : null,
-        p_items: lines.map((l) => ({ product_id: l.id, qty: l.qty })),
-        // FULL PAYMENT: the server records this payment at the SERVER total
-        // (tax + deal included). The client amount is only a pre-tax
-        // estimate — recording it left every cash order "open" with Baaki.
-        p_payments: [{ method, amount: clientTotal }],
-        p_pay_full: true,
-        p_customer_id: (method === 'udhaar' || method === 'points') ? customerId : null,
-        p_waiter: waiter.trim() || null,
-        p_delivery_boy: orderType === 'delivery' ? (deliveryBoy.trim() || null) : null,
-      })
-      setReceipt(res)
-      setReceiptLines(lines.map((l) => ({ name: l.name, qty: l.qty, price: l.price })))
-      setCart({})
-      setCustomerId('')
-      refreshOrders()
-      refreshProducts()
-      if (Number(res?.total) !== clientTotal) {
-        setMsg(t('bill.server_total_diff', { server: fmtRs(res?.total), estimate: fmtRs(clientTotal) }))
+      const kotItems = cart.map((l) => ({
+        product_id: l.product_id,
+        name: l.size === 'Large' ? `${l.name} (${t('billing.sizeLarge')})` : l.name,
+        qty: l.qty,
+      }))
+      const firedAt = new Date().toISOString()
+      if (isDemo()) {
+        // Demo store is what the Kitchen page reads (listKot → demo().kot):
+        // append a real ticket in status 'new' so it shows up there.
+        const s = demoStore.get()
+        const ticket = {
+          id: `k${Date.now()}`, order_id: null, order_no: s.nextOrderNo,
+          type, waiter_name: waiter || '', status: 'new', fired_at: firedAt,
+          items: kotItems, table_id: table || null,
+        }
+        s.kot.unshift(ticket)
+        demoStore.save(s)
+        setSentKot({ orderNo: ticket.order_no, firedAt, id: ticket.id })
+        setSentCartKey(cartKey)
+        pushToast(t('billing.kotSent', { no: ticket.order_no, time: formatTime(firedAt) }), { success: true })
+      } else if (!isOnline()) {
+        pushToast(t('billing.kotNeedsOnline'))
       } else {
-        setMsg(t('bill.order_placed'))
+        // Real mode: kot_tickets rows are created by place_order
+        // (order_id is NOT NULL), so fire the ticket by placing an OPEN
+        // (unpaid) order — p_payments: [] + p_pay_full: false. Checkout
+        // later pays this order via record_payment instead of placing
+        // a second one.
+        const res = await rpc.placeOrder({
+          p_business_id: business.id, p_branch_id: null,
+          p_items: cart.map((l) => ({ product_id: l.product_id, qty: l.qty, size: l.size || 'Regular' })),
+          p_type: type, p_table_id: table || null, p_payments: [],
+          p_waiter: waiter || null, p_customer_id: customerId || null,
+          p_pay_full: false, p_delivery_boy: rider || null,
+        })
+        setSentKot({ orderNo: res.order_no, firedAt, id: null, orderId: res.order_id })
+        setSentCartKey(cartKey)
+        listOrders(business.id, 30).then(setOrders).catch(() => {})
+        // The server only fires a kot_tickets row when b.mode is
+        // 'restaurant%'; cafe / fast_food get the open order but no KOT row.
+        if (business.mode === 'restaurant') pushToast(t('billing.kotSent', { no: res.order_no, time: formatTime(firedAt) }), { success: true })
+        else pushToast(t('billing.kotOrderOpened', { no: res.order_no, time: formatTime(firedAt) }), { success: true })
       }
-    } catch (err) {
-      const m = err?.message || ''
-      if (m.includes('timed out')) {
-        // The server call is atomic — a timed-out checkout may still have
-        // placed the order. Never blind-retry: check the Orders list first.
-        setMsg(t('bill.timeout_check'))
-      } else if (m.includes('access_denied')) {
-        const reason = m.split('access_denied:')[1]?.trim() || ''
-        setMsg(
-          reason === 'frozen' ? t('bill.access_frozen')
-          : reason === 'suspended' ? t('bill.access_suspended')
-          : reason === 'trial_expired' ? t('bill.access_trial')
-          : t('bill.access_other', { reason: reason || m })
-        )
-      } else if (m.includes('insufficient_stock')) {
-        setMsg(t('bill.low_stock', { detail: m.split('insufficient_stock:')[1]?.trim() || '' }))
-      } else if (m.includes('product_not_found')) {
-        setMsg(t('bill.product_not_found'))
-      } else if (m.includes('udhaar_customer_required')) {
-        setMsg(t('bill.udhaar_customer_required'))
-      } else if (m.includes('points_customer_required')) {
-        setMsg(t('bill.points_customer_required'))
-      } else if (m.includes('insufficient_points')) {
-        setMsg(t('bill.insufficient_points'))
+    } catch (e) {
+      pushToast(e.message || t('errors.tryAgain'))
+    } finally { setSendingKot(false) }
+  }
+
+  const checkout = async () => {
+    setError('')
+    if (cart.length === 0) return
+    const payments = splitPayments()
+    if (payments.some((p) => p.amount <= 0)) { setError(t('billing.splitLinePositive')); return }
+    if (payments.reduce((a, p) => a + p.amount, 0) !== total) { setError(t('billing.splitMustEqualTotal')); return }
+    if (payments.some((p) => (p.method === 'udhaar' || p.method === 'points')) && !customerId) { setError(t('billing.udhaarNeedsCustomer')); return }
+    if (cashPortion > 0 && tenderedNum < cashPortion) { setError(t('billing.tenderedShort')); return }
+    const firstMethod = payments[0]?.method || 'cash'
+    setLoading(true)
+    try {
+      // Backwards-compatible shape: `method` stays (first line, or 'split'
+      // for multi-line) and the full lines ride in `payments`.
+      const payload = {
+        items: cart.map((l) => ({ product_id: l.product_id, qty: l.qty, size: l.size || 'Regular', price: l.price })),
+        type, tableId: table || null, waiter, rider, customerId: customerId || null,
+        method: payments.length > 1 ? 'split' : firstMethod, payments,
+      }
+      let order
+      if (!isOnline()) {
+        // Offline: queue locally, show as queued sale; sync on reconnect.
+        enqueueOrder({ ...payload, estimateTotal: total })
+        order = { order_no: 'QUEUED', total, subtotal, discount: 0, tax, status: 'open', created_at: new Date().toISOString(), items: receiptItems(), payment_method: payload.method, payments }
+        pushToast('Offline — order queued, will sync when online.')
+      } else if (!isDemo() && sentKot?.orderId && cartKey === sentCartKey) {
+        // Kitchen order already exists (open) — pay it line by line instead
+        // of placing a second order. record_payment flips it to paid once
+        // the lines cover the total.
+        for (const p of payments) {
+          await recordPayment(business.id, sentKot.orderId, p.amount, p.method, customerId || null)
+        }
+        order = { id: sentKot.orderId, order_no: sentKot.orderNo, total, subtotal, discount: 0, tax, status: 'paid', created_at: new Date().toISOString(), items: receiptItems(), payment_method: payload.method, payments }
+      } else if (isDemo()) {
+        order = await placeOrder(business.id, payload)
+        order = { ...order, items: receiptItems(), payment_method: payload.method, payments }
       } else {
-        setMsg(t('bill.order_failed', { msg: m }))
+        // Real mode: place_order already accepts a payments array
+        // (p_pay_full=false branch records one payment row per line).
+        // data.js placeOrder() still sends a single method, so call the
+        // RPC directly here until it forwards payload.payments.
+        const res = await rpc.placeOrder({
+          p_business_id: business.id, p_branch_id: null,
+          p_items: payload.items.map((it) => ({ product_id: it.product_id, qty: it.qty, size: it.size })),
+          p_type: type, p_table_id: table || null, p_payments: payments,
+          p_waiter: waiter || null, p_customer_id: customerId || null,
+          p_pay_full: false, p_delivery_boy: rider || null,
+        })
+        order = {
+          id: res.order_id, order_no: res.order_no,
+          total: res.total ?? total, subtotal: res.subtotal ?? subtotal,
+          discount: res.discount ?? 0, tax: res.tax ?? tax,
+          status: res.status || 'paid', created_at: new Date().toISOString(),
+          items: receiptItems(), payment_method: payload.method, payments,
+        }
       }
-    } finally {
-      setBusy(false)
-    }
+      setDoneOrder(order)
+      setCart([]); setPayOpen(false); setTendered('')
+      setSentKot(null); setSentCartKey('')
+      const p = await listProducts(business.id).catch(() => null); if (p) setProducts(p)
+      const o = await listOrders(business.id, 30).catch(() => null); if (o) setOrders(o)
+    } catch (e) {
+      const msg = String(e.message || '')
+      if (msg.includes('insufficient_stock')) setError(t('billing.insufficientStock'))
+      else if (msg.includes('access_denied')) setError(t('billing.accessDenied'))
+      else if (msg.includes('timed out')) setError(t('billing.timeoutRetry'))
+      else setError(msg || t('errors.tryAgain'))
+    } finally { setLoading(false) }
   }
 
-  async function voidReceipt() {
-    if (!receipt?.order_id) return
+  const doVoid = async () => {
+    if (!voidTarget) return
+    try {
+      await voidOrder(business.id, voidTarget.id)
+      setOrders((o) => o.map((x) => x.id === voidTarget.id ? { ...x, status: 'voided' } : x))
+      pushToast('Order voided — stock restored.', {})
+      setDoneOrder(null)
+    } catch (e) { pushToast(e.message || t('errors.tryAgain')) }
     setVoidTarget(null)
-    setBusy(true)
-    try {
-      await voidOrder(receipt.order_id)
-      setVoided(true)
-      setMsg(t('bill.void_done'))
-      refreshOrders()
-      refreshProducts()
-    } catch (err) {
-      setMsg(t('bill.void_failed', { msg: err.message }))
-    } finally {
-      setBusy(false)
-    }
   }
 
-  async function voidOrderRow(orderId) {
-    if (!orderId || settleBusy) return
-    setVoidTarget(null)
-    setSettleBusy(true)
-    setOrdersMsg('')
-    try {
-      await voidOrder(orderId)
-      setOrdersMsg(t('bill.void_done_orders'))
-      refreshOrders()
-      refreshProducts()
-    } catch (err) {
-      setOrdersMsg(t('bill.void_failed', { msg: err.message }))
-    } finally {
-      setSettleBusy(false)
-    }
-  }
-
-  function openSettle(o) {
-    setSettleId(o.id)
-    setSettleMethod('cash')
-    setSettleAmount(String(Math.max(0, Number(o.total || 0) - Number(o.paid || 0))))
-    setSettleCustomerId('')
-    setOrdersMsg('')
-  }
-
-  async function settleOrderRow(o) {
-    if (!o || settleBusy) return
-    const amount = Number(settleAmount)
-    if (!amount || amount <= 0) return setOrdersMsg(t('bill.settle_amount_invalid'))
-    if (settleMethod === 'udhaar' && !settleCustomerId) {
-      return setOrdersMsg(t('bill.settle_udhaar_customer'))
-    }
-    if (settleMethod === 'points' && !settleCustomerId) {
-      return setOrdersMsg(t('bill.settle_points_customer'))
-    }
-    setSettleBusy(true)
-    setOrdersMsg('')
-    try {
-      await recordPayment({ p_order_id: o.id, p_method: settleMethod, p_amount: amount, p_reference: null, p_customer_id: (settleMethod === 'udhaar' || settleMethod === 'points') ? settleCustomerId : null })
-      setOrdersMsg(t('bill.payment_recorded'))
-      setSettleId(null)
-      refreshOrders()
-    } catch (err) {
-      const m = err.message || ''
-      if (m.includes('insufficient_points')) setOrdersMsg(t('bill.settle_points_low'))
-      else setOrdersMsg(t('bill.settle_failed', { msg: m }))
-    } finally {
-      setSettleBusy(false)
-    }
-  }
-
-  function newOrder() {
-    setReceipt(null)
-    setReceiptLines([])
-    setVoided(false)
-    setMsg('')
-    setWaiter('')
-    setDeliveryBoy('')
-    setTableId('')
-  }
-
-  // Download receipt — a standalone self-contained HTML receipt file
-  // (white, print-ready, same content as the Receipt component, inline
-  // styles, no external deps). A real generated receipt file, not a
-  // screenshot. Filename: receipt-{order_no}.html
-  function escHtml(s) {
-    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  }
-  function downloadReceipt() {
-    if (!receipt) return
-    const total = Number(receipt.total || 0)
-    const paid = Number(receipt.paid || 0)
-    const balance = Math.max(0, total - paid)
-    const title = business?.branding?.invoice_prefix
-      ? `${escHtml(business.branding.invoice_prefix)}${receipt.order_no}`
-      : `Receipt — Order #${receipt.order_no}`
-    const lineRows = (receiptLines || []).map((l) =>
-      `<div style="display:flex;justify-content:space-between;gap:12px;font-size:14px;margin:6px 0;"><span>${fmtNum(l.qty)} × ${escHtml(l.name)}</span><span>${escHtml(fmtRs(Number(l.price || 0) * Number(l.qty || 0)))}</span></div>`).join('')
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>body{margin:0;background:#eee;font-family:system-ui,sans-serif;color:#111}.r{max-width:340px;margin:24px auto;background:#fff;padding:24px 20px;text-align:center}.logo{width:44px;height:44px;line-height:44px;margin:0 auto;background:#c6f135;color:#141414;border-radius:12px;font-size:24px;font-weight:800}.h{font-size:20px;font-weight:800;margin:12px 0 4px}.s{font-size:12px;color:#444;margin:2px 0}.sep{border-top:1px dashed #999;margin:16px 0}.row{display:flex;justify-content:space-between;font-size:14px;margin:6px 0}.tot{display:flex;justify-content:space-between;font-size:16px;font-weight:800;border-top:1px dashed #999;padding-top:8px;margin-top:8px}.f{font-size:12px;font-weight:600;margin-top:4px}@media print{body{background:#fff}.r{margin:0;max-width:80mm}}</style></head><body><div class="r"><div class="logo">Z</div><div class="h">${escHtml(business?.name || 'ZYAM POS')}</div>${business?.phone ? `<p class="s">${escHtml(t('common.phone'))}: ${escHtml(business.phone)}</p>` : ''}${business?.address ? `<p class="s">${escHtml(business.address)}</p>` : ''}${business?.ntn_strn ? `<p class="s">${escHtml(t('bill.ntn_label', { code: business.ntn_strn }))}</p>` : ''}<div class="sep"></div><div style="font-size:14px;font-weight:700">${title}</div><p class="s">${escHtml(fmtDateTime(receipt.created_at || new Date().toISOString()))}</p><div class="sep"></div><div style="text-align:left">${lineRows}</div><div class="sep"></div><div class="row"><span>${escHtml(t('bill.subtotal'))}</span><span>${escHtml(fmtRs(receipt.subtotal))}</span></div><div class="row"><span>${escHtml(t('bill.discount'))}</span><span>−${escHtml(fmtRs(receipt.discount))}</span></div><div class="row"><span>${escHtml(t('bill.tax'))}</span><span>${escHtml(fmtRs(receipt.tax))}</span></div><div class="tot"><span>${escHtml(t('bill.total_final'))}</span><span>${escHtml(fmtRs(total))}</span></div><div class="row"><span>${escHtml(t('bill.paid'))}</span><span>${escHtml(fmtRs(paid))}</span></div>${balance > 0 ? `<div class="row" style="font-weight:700;color:#b91c1c"><span>${escHtml(t('bill.balance_due'))}</span><span>${escHtml(fmtRs(balance))}</span></div>` : ''}<div class="sep"></div>${business?.branding?.receipt_footer ? `<p class="f">${escHtml(business.branding.receipt_footer)}</p>` : ''}</div></body></html>`
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `receipt-${receipt.order_no}.html`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  if (doneOrder) {
+    return (
+      <div className="mx-auto max-w-md py-6">
+        <Receipt order={doneOrder} business={business}
+          onNewOrder={() => setDoneOrder(null)}
+          onVoid={() => setVoidTarget(doneOrder)}
+          onPrint={() => window.print()} />
+        <ConfirmModal open={!!voidTarget} onClose={() => setVoidTarget(null)} onConfirm={doVoid}
+          title={t('billing.voidOrder')} body={t('billing.voidConfirm')} confirmLabel={t('billing.voidOrder')} danger />
+      </div>
+    )
   }
 
   return (
-    <div className="min-h-screen">
-      <PosNav business={business} businesses={businesses} onSwitchBusiness={switchBusiness} pinSession={pinSession} />
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="flex items-center gap-3 font-display text-3xl font-extrabold">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-lime/10 text-lime">
-            <Icon name="receipt" size={22} />
-          </span>
-          <span>{t('nav.billing')}{business ? ` — ${business.name}` : ''}</span>
-        </h1>
-        <p className="mt-1 text-white/60">{t('bill.subtitle')}</p>
-
-        {loading ? (
-          <p className="mt-6 text-white/60">{t('common.loading')}</p>
-        ) : !business ? (
-          <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <p className="text-sm text-white/70">{t('bill.login_required')}</p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
-          </div>
-        ) : pinSession ? (
-          <div className="mt-6 rounded-2xl bg-midnight-card p-6">
-            <h2 className="font-display text-xl font-extrabold">{t('bill.pin_title')}</h2>
-            <p className="mt-2 text-sm text-white/70">
-              {t('bill.pin_body')}
-            </p>
-            <a href="#/login" className="mt-4 inline-block rounded-full bg-lime px-5 py-3 font-bold text-ink">{t('common.login_email')}</a>
-          </div>
-        ) : (
-          <>
-            {error && <p className="mt-4 text-sm text-white/70">{error}</p>}
-            {loadError && <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">{loadError}</p>}
-
-            {receipt ? (
-              <div className="mt-6">
-                <Receipt business={business} receipt={receipt} lines={receiptLines} voided={voided} />
-                {msg && <p className="mt-3 text-center text-sm text-white/70">{msg}</p>}
-                <div className="mx-auto mt-5 flex max-w-[340px] flex-wrap justify-center gap-3">
-                  <button onClick={newOrder} className="inline-flex items-center gap-2 rounded-full bg-lime px-5 py-3 font-bold text-ink"><Icon name="plus" size={18} />{t('bill.new_order')}</button>
-                  {/* Print shows only when the printer is on (Settings;
-                      defaults ON when never set). window.print() opens the
-                      browser's native print dialog — in a headless/cloud
-                      browser that dialog is never dismissed, so the click
-                      looks frozen; on a real device it is a normal dialog. */}
-                  {business.settings?.printer?.enabled !== false && (
-                    <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 font-semibold"><Icon name="printer" size={18} />{t('ui.receipt_print')}</button>
-                  )}
-                  <button onClick={downloadReceipt} className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3 font-semibold"><Icon name="download" size={18} />{t('ui.receipt_download')}</button>
-                  {!voided && (
-                    <button onClick={() => setVoidTarget('receipt')} disabled={busy} className="inline-flex items-center gap-2 rounded-full border border-bad/60 px-5 py-3 font-semibold text-bad disabled:opacity-50">
-                      <Icon name="trash" size={18} />{t('bill.void_order')}
-                    </button>
-                  )}
-                </div>
-                {voided && <p className="mt-3 text-center text-sm text-ok">{t('bill.voided_note')}</p>}
-                <ConfirmModal
-                  open={voidTarget === 'receipt'}
-                  title={t('ui.confirm_void_title')}
-                  body={t('ui.confirm_void_body', { no: receipt.order_no })}
-                  confirmLabel={t('ui.confirm_void')}
-                  cancelLabel={t('common.cancel')}
-                  danger
-                  busy={busy}
-                  onConfirm={voidReceipt}
-                  onCancel={() => setVoidTarget(null)}
-                />
-              </div>
-            ) : (
-              <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-                <div className="min-w-0 lg:col-span-2">
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={t('bill.search_placeholder')}
-                    className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 outline-none placeholder:text-white/30 focus:border-lime/60"
-                  />
-                  <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                    <button onClick={() => setCatFilter('all')} className={catFilter === 'all' ? 'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}><Icon name="layers" size={14} />{t('common.all')}</button>
-                    {categories.map((c) => (
-                      <button key={c.id} onClick={() => setCatFilter(c.id)} className={catFilter === c.id ? 'inline-flex shrink-0 items-center gap-1.5 rounded-full bg-lime px-4 py-1.5 text-sm font-bold text-ink' : 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm'}><Icon name="tag" size={14} />{c.name}</button>
-                    ))}
-                  </div>
-                  {filtered.length === 0 ? (
-                    <EmptyState icon="box" vector="EmptyProducts" title={products.length === 0 ? t('bill.no_products') : t('bill.no_match')} />
-                  ) : (
-                    <div className="anim-stagger mt-4 grid gap-3 sm:grid-cols-2">
-                      {filtered.map((p) => (
-                        <button key={p.id} onClick={() => add(p)} className="card-lift rounded-2xl bg-midnight-card p-4 text-left hover:outline hover:outline-lime">
-                          <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon name="box" size={18} /></span>
-                          <div className="font-semibold">{p.name}</div>
-                          <div className="tnum mt-1 text-lime">{fmtRs(p.price)}</div>
-                          <div className="mt-1 text-xs text-white/40">{t('bill.stock', { count: Number(p.stock || 0) })}</div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 rounded-2xl bg-midnight-card p-4">
-                  <h2 className="flex items-center gap-2 font-bold"><Icon name="receipt" size={18} className="text-lime" />{t('bill.order')}</h2>
-                  {lines.length === 0 && <EmptyState icon="receipt" vector="EmptyOrders" title={t('bill.empty_cart')} />}
-                  {lines.map((l) => (
-                    <div key={l.id} className="mt-3 flex items-center gap-2 text-sm">
-                      <span className="min-w-0 flex-1">{fmtNum(l.qty)} × {l.name}</span>
-                      <button onClick={() => dec(l)} aria-label={t('bill.dec_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold"><Icon name="minus" size={14} /></button>
-                      <button onClick={() => add(l)} aria-label={t('bill.inc_aria')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/20 font-bold"><Icon name="plus" size={14} /></button>
-                      <span className="tnum w-16 shrink-0 text-right">{fmtRs(Number(l.price) * l.qty)}</span>
-                      <button onClick={() => removeLine(l)} aria-label={t('common.remove')} className="shrink-0 text-white/50 hover:text-bad"><Icon name="x" size={14} /></button>
-                    </div>
-                  ))}
-
-                  <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
-                    <label className="block text-xs font-semibold text-white/60">{t('bill.order_type')}
-                      <select value={orderType} onChange={(e) => setOrderType(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                        {ORDER_TYPES.map((o) => <option key={o.value} value={o.value}>{t(o.labelKey)}</option>)}
-                      </select>
-                    </label>
-                    {orderType === 'dinein' && tables.length > 0 && (
-                      <label className="block text-xs font-semibold text-white/60">{t('bill.table')}
-                        <select value={tableId} onChange={(e) => setTableId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                          <option value="">{t('bill.no_table')}</option>
-                          {tables.map((tb) => {
-                            const o = orderByTable[tb.id]
-                            return (
-                              <option key={tb.id} value={tb.id}>
-                                {tb.label}{o ? t('bill.table_occupied', { no: o.order_no, total: fmtRs(o.total) }) : t('bill.table_free')}
-                              </option>
-                            )
-                          })}
-                        </select>
-                      </label>
-                    )}
-                    <label className="block text-xs font-semibold text-white/60">{t('bill.waiter')}
-                      <input value={waiter} onChange={(e) => setWaiter(e.target.value)} placeholder={t('bill.waiter_placeholder')} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
-                    </label>
-                    {orderType === 'delivery' && (
-                      <label className="block text-xs font-semibold text-white/60">{t('bill.delivery_boy')}
-                        <input value={deliveryBoy} onChange={(e) => setDeliveryBoy(e.target.value)} placeholder={t('bill.delivery_boy_ph')} className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none placeholder:text-white/30 focus:border-lime/60" />
-                      </label>
-                    )}
-                    <label className="block text-xs font-semibold text-white/60">{t('bill.payment_method')}
-                      <select value={method} onChange={(e) => setMethod(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                        {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
-                      </select>
-                    </label>
-                    {method === 'udhaar' && (
-                      <label className="block text-xs font-semibold text-white/60">{t('bill.customer_udhaar')}
-                        <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                          <option value="">{t('bill.customer_select')}</option>
-                          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                      </label>
-                    )}
-                    {method === 'points' && (
-                      <label className="block text-xs font-semibold text-white/60">{t('bill.customer_points')}
-                        <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                          <option value="">{t('bill.customer_select')}</option>
-                          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-
-                  <div className="mt-4 flex justify-between border-t border-white/10 pt-3 font-bold">
-                    <span>{t('bill.estimate_total')}</span>
-                    <span className="tnum text-lime">{fmtRs(clientTotal)}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-white/40">{t('bill.estimate_note')}</p>
-                  <button onClick={checkout} disabled={busy || lines.length === 0} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-lime py-3 font-bold text-ink disabled:opacity-50">
-                    <Icon name="cart" size={18} />
-                    {busy ? t('bill.placing') : t('bill.complete_payment', { method: methodLabel(method) })}
-                  </button>
-                  {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
-                </div>
-              </div>
-            )}
-
-            {/* Orders — recent orders for this business. An open order can
-                be settled (remaining balance) or voided right here; before
-                this list existed, open orders #1/#3 could not be voided
-                from the UI at all. */}
-            <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-6">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><Icon name="receipt" size={20} className="text-lime" />{t('bill.orders')}</h2>
-                <button onClick={refreshOrders} className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-1.5 text-sm font-semibold"><Icon name="refresh" size={14} />{t('common.refresh')}</button>
-              </div>
-              {ordersMsg && <p className="mt-3 text-sm text-white/70">{ordersMsg}</p>}
-              {orders.length === 0 ? (
-                <EmptyState icon="receipt" vector="EmptyOrders" title={t('bill.no_orders')} />
-              ) : (
-                <div className="mt-4 space-y-3">
-                  {orders.map((o) => {
-                    const balance = Math.max(0, Number(o.total || 0) - Number(o.paid || 0))
-                    return (
-                      <div key={o.id} className="rounded-2xl bg-midnight-card p-4">
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-bold">{t('bill.order_no', { no: o.order_no })}</span>
-                          <span className="text-white/50">{typeLabel(o.type)}{o.waiter_name ? ` · ${o.waiter_name}` : ''}</span>
-                          <span className={`ml-auto rounded-full px-3 py-1 text-xs font-bold capitalize ${o.status === 'paid' ? 'bg-ok/15 text-ok' : o.status === 'voided' ? 'bg-white/10 text-white/60' : 'bg-warn/15 text-warn'}`}>{statusLabel(o.status)}</span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-white/70">
-                          <span>{t('bill.total')} <span className="tnum font-semibold text-white">{fmtRs(o.total)}</span></span>
-                          <span>{t('bill.paid')} <span className="tnum font-semibold text-white">{fmtRs(o.paid)}</span></span>
-                          {balance > 0 && o.status !== 'voided' && (
-                            <span className="font-semibold text-warn">{t('bill.balance', { amount: fmtRs(balance) })}</span>
-                          )}
-                          <span className="text-white/40">{fmtDateTime(o.created_at)}</span>
-                        </div>
-                        {o.status !== 'voided' && (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {balance > 0 && (
-                              <button onClick={() => (settleId === o.id ? setSettleId(null) : openSettle(o))} disabled={settleBusy} className="inline-flex items-center gap-1.5 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
-                                <Icon name={settleId === o.id ? 'x' : 'check'} size={14} />
-                                {settleId === o.id ? t('common.cancel') : t('bill.settle_balance')}
-                              </button>
-                            )}
-                            <button onClick={() => setVoidTarget(o.id)} disabled={settleBusy} className="inline-flex items-center gap-1.5 rounded-full border border-bad/60 px-4 py-2 text-sm font-semibold text-bad disabled:opacity-50"><Icon name="trash" size={14} />{t('bill.void')}</button>
-                          </div>
-                        )}
-                        {settleId === o.id && (
-                          <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
-                            <label className="text-xs font-semibold text-white/60">{t('bill.amount')}
-                              <input type="number" min="1" step="0.01" value={settleAmount} onChange={(e) => setSettleAmount(e.target.value)} className="mt-1 w-32 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none" />
-                            </label>
-                            <label className="text-xs font-semibold text-white/60">{t('bill.method')}
-                              <select value={settleMethod} onChange={(e) => setSettleMethod(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                                {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
-                              </select>
-                            </label>
-                            {settleMethod === 'udhaar' && (
-                              <label className="text-xs font-semibold text-white/60">{t('bill.customer')}
-                                <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                                  <option value="">{t('bill.customer_select')}</option>
-                                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                </select>
-                              </label>
-                            )}
-                            {settleMethod === 'points' && (
-                              <label className="text-xs font-semibold text-white/60">{t('bill.customer_points_label')}
-                                <select value={settleCustomerId} onChange={(e) => setSettleCustomerId(e.target.value)} className="mt-1 rounded-xl border border-white/10 bg-midnight-soft px-3 py-2 text-sm text-white outline-none">
-                                  <option value="">{t('bill.customer_select')}</option>
-                                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                </select>
-                              </label>
-                            )}
-                            <button onClick={() => settleOrderRow(o)} disabled={settleBusy} className="inline-flex items-center gap-1.5 rounded-full bg-lime px-4 py-2 text-sm font-bold text-ink disabled:opacity-50">
-                              <Icon name="check" size={14} />
-                              {settleBusy ? t('common.saving') : t('bill.record_payment')}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-              <ConfirmModal
-                open={!!voidTarget && voidTarget !== 'receipt'}
-                title={t('ui.confirm_void_title')}
-                body={t('ui.confirm_void_body', { no: (orders.find((o) => o.id === voidTarget) || {}).order_no || '' })}
-                confirmLabel={t('ui.confirm_void')}
-                cancelLabel={t('common.cancel')}
-                danger
-                busy={settleBusy}
-                onConfirm={() => voidOrderRow(voidTarget)}
-                onCancel={() => setVoidTarget(null)}
-              />
-            </div>
-          </>
-        )}
-        <p className="mt-6">
-          <a href="#/pos" className="inline-flex items-center gap-1.5 text-lime"><Icon name="arrowLeft" size={16} />{t('common.back_to_dashboard')}</a>
-        </p>
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h1 className="text-xl font-semibold">{t('billing.title')}</h1>
+        <span className="text-[13px] text-ink2">{business?.name} · {t(`billing.${type}`)}</span>
+        <span className="flex-1" />
+        <Button variant="ghost" size="s" icon={<Icon.refresh size={15} />} onClick={() => listOrders(business.id, 30).then(setOrders).catch(() => {})}>{t('common.refresh')}</Button>
       </div>
+      {readOnly && (
+        <div className="mb-3 rounded-xl border border-line bg-elevated px-4 py-2.5 text-[13px] font-medium text-ink2">
+          {t('billing.pinReadOnly')}
+        </div>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        {/* Zone 1 — product grid */}
+        <div>
+          <div className="relative">
+            <Icon.search size={18} className="absolute top-3.5 left-3 text-ink2" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('billing.searchItems')} className="h-11 w-full pl-10" />
+          </div>
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            <CatChip label={t('common.all')} active={cat === 'All'} onClick={() => setCat('All')} />
+            {categories.map((c, i) => (
+              <CatChip key={c.id} label={c.name} color={CATEGORY_COLORS[i % CATEGORY_COLORS.length]} active={cat === c.name} onClick={() => setCat(c.name)} />
+            ))}
+          </div>
+          {!products && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-20 w-full" />)}</div>}
+          {products && visible.length === 0 && (
+            <p className="mt-8 text-center text-ink2">{t('common.noData')}</p>
+          )}
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+            {visible.slice(0, 24).map((p) => {
+              const out = p.track_stock !== false && (p.stock ?? 0) <= 0
+              const lowLeft = p.track_stock !== false && (p.stock ?? 0) >= 1 && (p.stock ?? 0) <= 5
+              return (
+                <button key={p.id} type="button" disabled={out}
+                  onClick={() => addToCart(p)}
+                  onContextMenu={(e) => { e.preventDefault(); setModifierSize('Regular'); setModifier(p) }}
+                  className={`min-h-[72px] cursor-pointer rounded-2xl border p-3 text-left transition-all active:scale-[0.97] ${out ? 'border-line bg-elevated opacity-50' : 'border-line bg-card hover:border-lime/60'}`}>
+                  <span className="block truncate text-[14px] font-semibold">{p.name}</span>
+                  <span className="tabular mt-0.5 block text-[15px] font-bold text-limetext">{formatMoney(p.price)}</span>
+                  <span className="mt-0.5 block text-[11px] text-ink2">
+                    {out ? t('billing.outOfStock') : lowLeft ? t('billing.onlyLeft', { n: p.stock }) : `Stock: ${p.stock}`}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-3 text-[12px] text-ink3">Tap = add instantly. Right-click / long-press = options.</p>
+        </div>
+
+        {/* Zone 2 — live ticket + Zone 3 pinned Pay bar */}
+        <div className="flex flex-col rounded-2xl border border-line bg-card">
+          <div className="border-b border-line p-4">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">{t('billing.newSale')}</span>
+              <span className="mono text-[12px] text-ink2">{table ? `Table ${table}` : ''}</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Select value={type} onChange={(e) => setType(e.target.value)} aria-label="Order type">
+                {['dinein', 'takeaway', 'delivery', 'whatsapp'].map((ty) => <option key={ty} value={ty}>{t(`billing.${ty}`)}</option>)}
+              </Select>
+              <TextInput placeholder={t('billing.waiter')} value={waiter} onChange={(e) => setWaiter(e.target.value)} />
+            </div>
+            {type === 'delivery' && (
+              <TextInput className="mt-2" placeholder={t('billing.rider')} value={rider} onChange={(e) => setRider(e.target.value)} />
+            )}
+            <Select className="mt-2" value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Customer">
+              <option value="">{t('billing.customer')} ({t('common.optional')})</option>
+              {customers.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.phone || ''}</option>)}
+            </Select>
+          </div>
+
+          <div className="min-h-[180px] flex-1 overflow-y-auto p-4">
+            {cart.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center py-10 text-center text-ink2">
+                <Icon.cart size={36} />
+                <p className="mt-3 text-[14px]">{t('billing.emptyTicket')}</p>
+              </div>
+            ) : cart.map((l) => (
+              <div key={lineKey(l)} className="mb-2 flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14px] font-medium">{l.name}</div>
+                  <div className="tabular text-[12px] text-ink2">{formatMoney(l.price)} each{l.size === 'Large' ? ` · ${t('billing.sizeLarge')}` : ''}</div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button type="button" aria-label="Decrease quantity" onClick={() => setQty(lineKey(l), l.qty - 1)}
+                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg bg-elevated text-ink">{l.qty === 1 ? <Icon.trash size={16} /> : <Icon.minus size={16} />}</button>
+                  <span className="tabular w-6 text-center font-bold">{l.qty}</span>
+                  <button type="button" aria-label="Increase quantity" onClick={() => setQty(lineKey(l), l.qty + 1)}
+                    className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg bg-elevated text-ink"><Icon.plus size={16} /></button>
+                </div>
+                <span className="tabular w-20 text-right text-[14px] font-semibold">{formatMoney(l.price * l.qty)}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-line p-4">
+            <div className="space-y-1 text-[14px]">
+              <div className="flex justify-between"><span className="text-ink2">{t('common.subtotal')}</span><span className="tabular"><CountUp value={subtotal} money /></span></div>
+              <div className="flex justify-between"><span className="text-ink2">{t('common.tax')} ({Math.round(gstRate * 100)}%)</span><span className="tabular"><CountUp value={tax} money /></span></div>
+              <div className="flex justify-between pt-1 text-[20px] font-bold"><span>{t('common.total')}</span><span className="tabular"><CountUp value={total} money /></span></div>
+              <p className="text-[11px] text-ink3">{t('billing.estimateNote')}</p>
+            </div>
+            <div className="mt-3 flex gap-2">
+              {kotApplies && (
+                <Button variant="secondary" className="flex-1 whitespace-nowrap" icon={<Icon.kitchen size={16} />} disabled={cart.length === 0 || readOnly || sendingKot || !!sentKot} onClick={sendToKitchen}>
+                  {sentKot ? t('billing.kotSentLabel', { no: sentKot.orderNo }) : t('billing.sendKitchen')}
+                </Button>
+              )}
+              <Button size="l" className="flex-[2]" disabled={cart.length === 0 || readOnly} onClick={openPay}>
+                {t('billing.charge', { amount: formatMoney(total) })}
+              </Button>
+            </div>
+            {cart.length > 0 && (
+              <button type="button" onClick={() => { const last = cart[cart.length - 1]; if (last) setQty(lineKey(last), last.qty - 1) }}
+                className="mt-2 w-full cursor-pointer text-center text-[13px] font-medium text-ink2 underline underline-offset-2">{t('billing.undoLast')}</button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Recent orders */}
+      <div className="mt-6">
+        <h2 className="mb-2 text-lg font-semibold">{t('billing.recentOrders')}</h2>
+        <div className="space-y-2">
+          {orders.slice(0, 8).map((o) => (
+            <div key={o.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
+              <span className="mono text-[13px] font-bold">#{o.order_no}</span>
+              <StatusPill tone={orderStatusTone(o.status)}>{o.status}</StatusPill>
+              <span className="text-[13px] text-ink2">{o.type} · {o.waiter_name || ''}</span>
+              <span className="tabular ml-auto font-bold">{formatMoney(o.total)}</span>
+              {o.status === 'open' && (
+                <Button size="s" variant="secondary" onClick={() => setVoidTarget(o)}>{t('billing.voidOrder')}</Button>
+              )}
+            </div>
+          ))}
+          {orders.length === 0 && <p className="text-ink2">{t('common.noData')}</p>}
+        </div>
+      </div>
+
+      {/* Payment screen */}
+      <Modal open={payOpen} onClose={() => setPayOpen(false)} title={t('billing.paymentMethod')}
+        footer={<>
+          <Button variant="secondary" onClick={() => setPayOpen(false)}>{t('common.cancel')}</Button>
+          <Button size="l" loading={loading} onClick={checkout}>{t('billing.pay', { amount: formatMoney(total) })}</Button>
+        </>}>
+        <div className="grid grid-cols-4 gap-2 text-center">
+          {[
+            [t('billing.totalDue'), total],
+            [t('billing.totalPaying'), splitTotal],
+            [t('billing.payLeft'), Math.max(0, total - splitTotal)],
+            [t('billing.change'), change],
+          ].map(([label, val]) => (
+            <div key={label} className="rounded-lg bg-elevated p-2">
+              <div className="text-[11px] text-ink2">{label}</div>
+              <div className="tabular text-[15px] font-bold">{formatMoney(val)}</div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[14px] font-semibold">{t('billing.splitPayment')}</span>
+            <span className={`text-[13px] font-medium ${splitRemaining === 0 ? 'text-ok' : 'text-warn'}`}>
+              {t('billing.remainingToAllocate')}: {formatMoney(splitRemaining)}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {payLines.map((l) => (
+              <div key={l.id} className="flex items-center gap-2">
+                <Select value={l.method} onChange={(e) => updatePayLine(l.id, { method: e.target.value })} aria-label={t('billing.paymentMethod')} className="flex-1">
+                  {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABELS[m]}</option>)}
+                </Select>
+                <TextInput inputMode="numeric" value={String(l.amount)} onChange={(e) => updatePayLine(l.id, { amount: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 })} aria-label={t('billing.amount')} className="tabular w-28 text-right font-bold" />
+                <button type="button" onClick={() => fillRemainder(l.id)} className="h-11 shrink-0 cursor-pointer rounded-lg bg-elevated px-2 text-[12px] font-semibold whitespace-nowrap">{t('billing.fillRemainder')}</button>
+                {payLines.length > 1 && (
+                  <button type="button" aria-label={t('billing.removeLine')} onClick={() => removePayLine(l.id)} className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-elevated text-bad"><Icon.x size={16} /></button>
+                )}
+              </div>
+            ))}
+          </div>
+          <Button variant="secondary" size="s" className="mt-2" onClick={addPayLine}>+ {t('billing.addPaymentLine')}</Button>
+        </div>
+        <div className="mt-4">
+          <Field label={t('billing.cashReceived')}>
+            <TextInput inputMode="numeric" value={tendered} onChange={(e) => setTendered(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" className="tabular text-lg font-bold" />
+          </Field>
+          <div className="mt-2 flex gap-2">
+            {[100, 500, 1000, 5000].map((a) => (
+              <button key={a} type="button" onClick={() => setTendered(String(a))} className="pressable h-10 flex-1 cursor-pointer rounded-lg bg-elevated text-[14px] font-semibold text-ink">{formatMoney(a)}</button>
+            ))}
+            <button type="button" onClick={() => setTendered(String(cashPortion > 0 ? cashPortion : total))} className="h-10 flex-1 cursor-pointer rounded-lg bg-lime text-[14px] font-bold text-limeink">{t('billing.exact')}</button>
+          </div>
+        </div>
+        {error && <p className="mt-3 text-[13px] font-medium text-bad" role="alert">{error}</p>}
+      </Modal>
+
+      {/* Modifier sheet (two-speed tile: hold opens options) */}
+      <Modal open={!!modifier} onClose={() => setModifier(null)} title={modifier?.name || ''}
+        footer={<Button onClick={() => { if (modifier) addToCart(modifier, 1, modifierSize); setModifier(null) }}>{t('billing.addToOrder', { amount: modifier ? formatMoney(priceForSize(modifier, modifierSize)) : '' })}</Button>}>
+        <p className="text-[14px] text-ink2">{t('billing.modifiers')} — {t('billing.chooseSize')}</p>
+        <div className="mt-3 flex gap-2">
+          {['Regular', 'Large'].map((s) => {
+            const price = modifier ? priceForSize(modifier, s) : 0
+            return (
+              <button key={s} type="button" onClick={() => setModifierSize(s)}
+                className={`h-14 flex-1 cursor-pointer rounded-lg border px-2 ${modifierSize === s ? 'border-lime bg-lime/10 text-limetext' : 'border-line bg-card text-ink'}`}>
+                <span className="block text-[14px] font-semibold">{t(s === 'Regular' ? 'billing.sizeRegular' : 'billing.sizeLarge')}</span>
+                <span className="tabular block text-[13px]">{formatMoney(price)}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Modal>
+
+      <ConfirmModal open={!!voidTarget} onClose={() => setVoidTarget(null)} onConfirm={doVoid}
+        title={t('billing.voidOrder')} body={t('billing.voidConfirm')} confirmLabel={t('billing.voidOrder')} danger />
     </div>
+  )
+}
+
+function CatChip({ label, color, active, onClick }) {
+  return (
+    <button type="button" onClick={onClick}
+      className={`flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold ${active ? 'bg-lime text-limeink' : 'border border-line bg-card text-ink'}`}>
+      {color && <span className="h-2 w-2 rounded-full" style={{ background: color }} />}
+      {label}
+    </button>
   )
 }

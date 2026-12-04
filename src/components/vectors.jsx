@@ -1,115 +1,171 @@
-// Vectors — custom lightweight inline-SVG illustrations for Zyam POS.
-// Pure functions returning SVG, no external assets. Flat geometric style,
-// stroke width 2 to match the icon set; lime #C6F135 accents on midnight,
-// mint #34D399 for the ordering-web success art. Each component accepts
-// className for sizing/colour (colour comes from currentColor).
-// Keep every illustration under ~60 lines.
+// ZYAM POS v3 — Custom code-drawn SVG graphics (final prompt §3 "EVERYTHING
+// ANIMATED": every screen gets custom SVG graphics; vectors are custom
+// inline-SVG, never stock photos). All art is lime-on-token, drawn in code.
+import { useMemo } from 'react'
 
 const LIME = '#C6F135'
-const MINT = '#34D399'
-const svgProps = {
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 2,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
+
+function hashStr(s) {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return h >>> 0
 }
 
-// HeroArt — landing hero: POS dashboard window with a rising chart,
-// bar chart and an overlapping receipt, lime accents on midnight.
-export function HeroArt({ className }) {
+/** Deterministic pseudo-QR: a 21x21 finder-pattern + hash-driven modules.
+    It is a decorative verification graphic, not a scannable code. */
+export function ReceiptQr({ value = 'ZYAM-POS', size = 84 }) {
+  const cells = useMemo(() => {
+    const h = hashStr(String(value))
+    const out = []
+    for (let y = 0; y < 21; y++) {
+      for (let x = 0; x < 21; x++) {
+        const inFinder = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13)
+        if (inFinder) continue
+        const bit = ((h >> ((x * 7 + y * 13) % 24)) ^ (x * 31 + y * 17)) & 1
+        if (bit) out.push([x, y])
+      }
+    }
+    return out
+  }, [value])
+  const cell = size / 25
+  const finder = (ox, oy) => (
+    <g key={`${ox}-${oy}`}>
+      <rect x={ox * cell} y={oy * cell} width={7 * cell} height={7 * cell} fill="#111" />
+      <rect x={(ox + 1) * cell} y={(oy + 1) * cell} width={5 * cell} height={5 * cell} fill="#fff" />
+      <rect x={(ox + 2) * cell} y={(oy + 2) * cell} width={3 * cell} height={3 * cell} fill="#111" />
+    </g>
+  )
   return (
-    <svg viewBox="0 0 320 240" {...svgProps} className={className} aria-hidden="true">
-      <rect x="14" y="18" width="292" height="188" rx="16" />
-      <path d="M14 52h292" />
-      <circle cx="34" cy="35" r="3.5" fill="currentColor" stroke="none" />
-      <circle cx="50" cy="35" r="3.5" fill="currentColor" stroke="none" opacity="0.45" />
-      <circle cx="66" cy="35" r="3.5" fill="currentColor" stroke="none" opacity="0.45" />
-      <path d="M36 148 84 118l38-30 44 18 52-34 44-14" stroke={LIME} strokeWidth="2.5" />
-      <circle cx="262" cy="58" r="4" fill={LIME} stroke="none" />
-      <rect x="40" y="150" width="26" height="34" rx="4" fill="currentColor" opacity="0.25" stroke="none" />
-      <rect x="78" y="132" width="26" height="52" rx="4" fill="currentColor" opacity="0.25" stroke="none" />
-      <rect x="116" y="112" width="26" height="72" rx="4" fill={LIME} stroke="none" />
-      <rect x="168" y="108" width="118" height="98" rx="12" fill="currentColor" opacity="0.06" />
-      <path d="M180 130h94" />
-      <path d="M180 146h94" opacity="0.6" />
-      <path d="M180 162h60" opacity="0.6" />
-      <path d="M180 184h94" stroke={LIME} />
-      <circle cx="268" cy="106" r="15" fill={LIME} stroke="none" />
-      <path d="m261 106 5 5 9-10" stroke="#141414" strokeWidth="2.5" />
+    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label="Invoice verification graphic" className="shrink-0 rounded bg-white p-1">
+      <rect width={size} height={size} fill="#fff" />
+      <g transform={`translate(${2 * cell},${2 * cell})`}>
+        {finder(0, 0)}{finder(14, 0)}{finder(0, 14)}
+        {cells.map(([x, y]) => (
+          <rect key={`${x}-${y}`} x={x * cell} y={y * cell} width={cell * 0.92} height={cell * 0.92} fill="#111" />
+        ))}
+      </g>
     </svg>
   )
 }
 
-// EmptyOrders — a receipt with a small clock: no orders yet.
-export function EmptyOrders({ className }) {
+function ArtFrame({ children, label }) {
   return (
-    <svg viewBox="0 0 200 160" {...svgProps} className={className} aria-hidden="true">
-      <path d="M62 18h76v124l-9.5-6.5L119 142l-9.5-6.5L100 142l-9.5-6.5L81 142l-9.5-6.5L62 142z" />
-      <path d="M80 44h40" />
-      <path d="M80 60h40" opacity="0.6" />
-      <path d="M80 76h28" opacity="0.6" />
-      <path d="M80 104h40" stroke={LIME} />
-      <circle cx="152" cy="118" r="24" fill="#14141f" />
-      <path d="M152 106v12l8 5" stroke={LIME} />
+    <svg viewBox="0 0 160 120" className="h-[104px] w-[140px]" role="img" aria-label={label}>
+      <circle cx="80" cy="60" r="54" fill="none" stroke={LIME} strokeOpacity="0.25" strokeDasharray="3 6" />
+      <circle cx="80" cy="60" r="44" fill="var(--elevated)" fillOpacity="0.5" />
+      {children}
+      <circle cx="128" cy="26" r="3" fill={LIME} className="float-y" />
+      <circle cx="30" cy="92" r="2.5" fill={LIME} opacity="0.7" />
     </svg>
   )
 }
 
-// EmptyCustomers — two people and a lime plus: no customers yet.
-export function EmptyCustomers({ className }) {
+/** Contextual empty-state illustration. kind: orders | stock | customers |
+    data | search | school | money | default */
+export function EmptyArt({ kind = 'default' }) {
+  const g = { stroke: LIME, strokeWidth: 2.5, fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' }
+  const art = {
+    orders: (
+      <g {...g}>
+        <rect x="58" y="34" width="44" height="54" rx="6" />
+        <line x1="66" y1="48" x2="94" y2="48" /><line x1="66" y1="58" x2="94" y2="58" /><line x1="66" y1="68" x2="84" y2="68" />
+        <circle cx="104" cy="88" r="10" fill="var(--card)" /><path d="M100 88h8" />
+      </g>
+    ),
+    stock: (
+      <g {...g}>
+        <path d="M50 44 L80 30 L110 44 L110 76 L80 90 L50 76 Z" />
+        <path d="M50 44 L80 58 L110 44 M80 58 L80 90" />
+        <path d="M62 70 l6 6 10 -12" strokeWidth="2" />
+      </g>
+    ),
+    customers: (
+      <g {...g}>
+        <circle cx="68" cy="52" r="12" /><path d="M48 86 c2 -12 10 -18 20 -18 s18 6 20 18" />
+        <circle cx="100" cy="56" r="9" /><path d="M94 84 c1 -8 6 -13 12 -13" />
+      </g>
+    ),
+    data: (
+      <g {...g}>
+        <path d="M46 84 L66 62 L82 72 L104 42" />
+        <circle cx="104" cy="42" r="4" fill={LIME} stroke="none" />
+        <path d="M46 92 h62" strokeOpacity="0.4" />
+      </g>
+    ),
+    search: (
+      <g {...g}>
+        <circle cx="74" cy="58" r="20" />
+        <line x1="89" y1="73" x2="106" y2="90" />
+        <path d="M66 58 h16 M74 50 v16" />
+      </g>
+    ),
+    school: (
+      <g {...g}>
+        <path d="M80 40 L112 54 L80 68 L48 54 Z" />
+        <path d="M62 62 v16 c0 6 36 6 36 0 V62" />
+        <line x1="108" y1="56" x2="108" y2="76" />
+      </g>
+    ),
+    money: (
+      <g {...g}>
+        <circle cx="80" cy="60" r="24" />
+        <text x="80" y="68" textAnchor="middle" fontSize="22" fontWeight="800" fill={LIME} stroke="none">Rs</text>
+        <circle cx="52" cy="40" r="8" /><circle cx="110" cy="82" r="6" />
+      </g>
+    ),
+    default: (
+      <g {...g}>
+        <path d="M80 34 l6 14 14 2 -10 10 2 15 -12 -7 -12 7 2 -15 -10 -10 14 -2 Z" />
+      </g>
+    ),
+  }[kind] || null
+  return <ArtFrame label={`${kind} illustration`}>{art}</ArtFrame>
+}
+
+/** Auth / login side illustration: shop + POS terminal + rising chart. */
+export function AuthArt({ className = '' }) {
   return (
-    <svg viewBox="0 0 200 160" {...svgProps} className={className} aria-hidden="true">
-      <circle cx="72" cy="56" r="22" />
-      <path d="M32 132v-8a40 40 0 0 1 80 0v8" />
-      <circle cx="140" cy="66" r="16" opacity="0.6" />
-      <path d="M116 132v-6a34 34 0 0 1 48-6" opacity="0.6" />
-      <circle cx="152" cy="118" r="18" fill={LIME} stroke="none" />
-      <path d="M152 109v18M143 118h18" stroke="#141414" strokeWidth="2.5" />
+    <svg viewBox="0 0 320 240" className={className} role="img" aria-label="ZYAM POS illustration">
+      <circle cx="160" cy="120" r="104" fill="none" stroke={LIME} strokeOpacity="0.3" strokeDasharray="3 7" />
+      <circle cx="160" cy="120" r="86" fill="var(--elevated)" fillOpacity="0.45" />
+      <g stroke={LIME} strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M96 150 V96 a8 8 0 0 1 8 -8 h112 a8 8 0 0 1 8 8 v54" />
+        <path d="M96 108 h128 M112 108 v-14 M160 108 v-14 M208 108 v-14" />
+        <rect x="128" y="150" width="64" height="34" rx="6" />
+        <rect x="140" y="160" width="40" height="7" rx="3" fill={LIME} stroke="none" />
+        <path d="M96 108 l14 -18 16 10 18 -20 16 12 14 -14" strokeWidth="2.5" />
+      </g>
+      <circle cx="232" cy="62" r="5" fill={LIME} className="float-y" />
+      <circle cx="84" cy="70" r="4" fill={LIME} opacity="0.7" />
+      <circle cx="248" cy="150" r="3.5" fill={LIME} opacity="0.7" />
     </svg>
   )
 }
 
-// EmptyProducts — an open box: no products yet.
-export function EmptyProducts({ className }) {
+/** Small decorative chart-line ribbon for dashboard headers. */
+export function DashArt({ className = '' }) {
   return (
-    <svg viewBox="0 0 200 160" {...svgProps} className={className} aria-hidden="true">
-      <path d="M100 30 178 66v52l-78 36-78-36V66z" />
-      <path d="M22 66l78 36 78-36" />
-      <path d="M100 102v52" />
-      <path d="M100 30 62 50M100 30l38 20" stroke={LIME} />
-      <path d="M40 46 22 30M160 46l18-16" opacity="0.6" />
-      <path d="M100 14v10" stroke={LIME} />
+    <svg viewBox="0 0 220 64" className={className} role="img" aria-hidden="true">
+      <path d="M4 52 L34 40 L62 46 L92 26 L122 34 L152 14 L182 22 L216 6" fill="none" stroke={LIME} strokeWidth="3" strokeLinecap="round" pathLength={1} className="chart-line-draw" />
+      <path d="M4 52 L34 40 L62 46 L92 26 L122 34 L152 14 L182 22 L216 6 L216 64 L4 64 Z" fill={LIME} fillOpacity="0.08" className="chart-area-fade" />
+      <circle cx="216" cy="6" r="4" fill={LIME} />
     </svg>
   )
 }
 
-// EmptyGeneric — a magnifier over a dashed ring: nothing here yet.
-export function EmptyGeneric({ className }) {
+/** Dashboard hero rings: receipt + coin + chart chips floating. */
+export function HeroArt({ className = '' }) {
   return (
-    <svg viewBox="0 0 200 160" {...svgProps} className={className} aria-hidden="true">
-      <circle cx="100" cy="76" r="52" strokeDasharray="4 8" opacity="0.45" />
-      <circle cx="92" cy="70" r="30" />
-      <path d="m113 91 26 26" strokeWidth="3" />
-      <path d="M92 58v24M80 70h24" stroke={LIME} />
-      <circle cx="146" cy="36" r="3" fill={LIME} stroke="none" />
-      <circle cx="56" cy="128" r="3" fill={LIME} stroke="none" />
+    <svg viewBox="0 0 200 120" className={className} role="img" aria-hidden="true">
+      <g stroke={LIME} strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="28" y="22" width="52" height="66" rx="8" />
+        <line x1="38" y1="38" x2="70" y2="38" /><line x1="38" y1="50" x2="70" y2="50" /><line x1="38" y1="62" x2="60" y2="62" />
+        <circle cx="132" cy="52" r="26" />
+        <text x="132" y="60" textAnchor="middle" fontSize="16" fontWeight="800" fill={LIME} stroke="none">Rs</text>
+        <path d="M150 92 L166 78 L178 84 L196 66" strokeWidth="2.5" />
+      </g>
+      <circle cx="176" cy="30" r="4" fill={LIME} className="float-y" />
+      <circle cx="22" cy="96" r="3" fill={LIME} opacity="0.7" />
     </svg>
   )
 }
-
-// OrderSuccess — mint/green check over a receipt: order placed (ordering web).
-export function OrderSuccess({ className }) {
-  return (
-    <svg viewBox="0 0 200 160" {...svgProps} className={className} aria-hidden="true">
-      <circle cx="100" cy="62" r="42" stroke={MINT} strokeWidth="2.5" />
-      <path d="m82 62 12 12 24-26" stroke={MINT} strokeWidth="3" />
-      <path d="M66 108h68v34l-8.5-5.5L117 142l-8.5-5.5L100 142l-8.5-5.5L83 142l-8.5-5.5L66 142z" opacity="0.8" />
-      <path d="M78 122h44" opacity="0.6" />
-      <path d="M38 44l6 6M62 30v8" stroke={MINT} />
-      <path d="M162 44l-6 6M138 30v8" stroke={MINT} />
-    </svg>
-  )
-}
-
-export default HeroArt

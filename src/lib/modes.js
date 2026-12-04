@@ -1,59 +1,101 @@
-// Zyam POS — 19 business modes (18 business types, restaurant has 2 systems).
-// ONE system: login opens only this mode's features/tabs, the rest stay hidden.
-// Restaurant signup chooses System One or System Two; Owner + Customer modules
-// are the SAME in both — only the POS (cashier/billing) is different.
-// NO separate waiter account/tab in either option (waiter = name field only).
+// ZYAM POS v3 — 19 modes exactly as the final prompt §5 lists them.
+// Restaurant is ONE mode (the two restaurant systems differ only in the
+// cashier/POS screen, not in the mode list).
 export const MODES = [
-  { key: 'perfume', label: 'Perfume POS', tagline: 'Bottle-size prices, barcode billing, stock & returns' },
-  { key: 'quick_sale', label: 'Quick Sale POS', tagline: 'Manual items, per-sale prices, partial payments' },
-  {
-    key: 'restaurant_one',
-    label: 'Restaurant POS — System One',
-    tagline: 'Phoenix-style: tables, KOT, shifts, deals, loyalty',
-    restaurantSystem: 'one',
-  },
-  {
-    key: 'restaurant_two',
-    label: 'Restaurant POS — System Two',
-    tagline: 'Walk In / Take Away / Delivery, photo menu, live ETA',
-    restaurantSystem: 'two',
-  },
-  { key: 'hotel', label: 'Hotel POS', tagline: 'Room board, housekeeping, folios, room service' },
-  { key: 'grocery', label: 'Grocery POS', tagline: 'Barcode, weight sales, batches & expiry' },
-  { key: 'gym', label: 'Gym POS', tagline: 'Memberships, renewals, check-in, trainers & classes' },
-  { key: 'clinic', label: 'Clinic POS', tagline: 'Patients, doctors, appointments, prescriptions' },
-  { key: 'laboratory', label: 'Laboratory POS', tagline: 'Test catalog, samples, reports, referrals' },
-  { key: 'book_depot', label: 'Book Depot POS', tagline: 'ISBN, authors, school book lists, branches' },
-  { key: 'garments', label: 'Garments POS', tagline: 'Size & colour stock, barcode billing, returns' },
-  { key: 'mobile', label: 'Mobile & Electronics POS', tagline: 'IMEI stock, warranties, repairs, installments' },
-  { key: 'pharmacy', label: 'Pharmacy POS', tagline: 'Medicine packs, expiry alerts, earliest-expiry billing' },
-  { key: 'hardware', label: 'Hardware & Sanitary POS', tagline: 'Piece/box/length/weight, quotations, credit' },
-  { key: 'distributor', label: 'Distributor POS', tagline: 'Cartons, wholesale rates, routes, dispatch' },
-  { key: 'auto_moto', label: 'Auto & Moto POS', tagline: 'Chassis & engine tracking, tyre finder, job cards' },
-  { key: 'small_business', label: 'Small Business POS', tagline: 'Order board, advances, café stock, khata' },
-  { key: 'school', label: 'School POS', tagline: 'Admissions, fees, exams, attendance, transport' },
-  { key: 'academy', label: 'Academy POS', tagline: 'Batches by subject, test series, per-lecture pay' },
+  { key: 'restaurant' },
+  { key: 'cafe' },
+  { key: 'fast_food' },
+  { key: 'retail' },
+  { key: 'pharmacy' },
+  { key: 'grocery' },
+  { key: 'bakery' },
+  { key: 'electronics' },
+  { key: 'mobile_shop' },
+  { key: 'clothing' },
+  { key: 'shoes' },
+  { key: 'cosmetics' },
+  { key: 'hardware' },
+  { key: 'bookshop' },
+  { key: 'school' },
+  { key: 'academy' },
+  { key: 'salon' },
+  { key: 'laundry' },
+  { key: 'services' },
+]
+export const MODE_KEYS = MODES.map((m) => m.key)
+export const SCHOOL_MODES = ['school', 'academy']
+export const isSchoolMode = (mode) => SCHOOL_MODES.includes(mode)
+
+export const FEATURE_FLAGS = [
+  'billing', 'kot', 'tables', 'inventory', 'customers', 'udhaar', 'loyalty', 'deals',
+  'staff', 'reports', 'accounts', 'appointments', 'leads', 'whatsapp_orders',
+  'multi_branch', 'printer', 'website', 'ai_assistant',
 ]
 
-// Feature flags every mode can toggle in Settings (real-time, per business).
-// Phase 2 wires each flag to its tab/component; Phase 1 scaffold lists them.
-export const FEATURE_FLAGS = [
-  'billing',
-  'kot',
-  'tables',
-  'inventory',
-  'customers',
-  'udhaar',
-  'loyalty',
-  'deals',
-  'staff',
-  'reports',
-  'accounts',
-  'appointments',
-  'leads',
-  'whatsapp_orders',
-  'multi_branch',
-  'printer',
-  'website',
-  'ai_assistant',
+// Only these flags gate actual tabs today (parity — same wiring state, not new wiring).
+// Worker D (2026-12-04): 15 of 18 now wired. The 3 NOT wired have no UI
+// surface anywhere in src to gate — appointments, leads and ai_assistant
+// (zero matches for an appointments screen, a leads screen or any AI
+// assistant entry point). They are deliberately left out of WIRED_FLAGS;
+// do not add them until a real screen for them exists.
+export const WIRED_FLAGS = ['billing', 'kot', 'tables', 'inventory', 'customers', 'staff', 'deals', 'reports', 'accounts', 'udhaar', 'loyalty', 'whatsapp_orders', 'multi_branch', 'printer', 'website']
+
+// Phoenix sidebar items gated by a feature flag (id = PHX nav item id in
+// PosNav.jsx). Missing settings = all on; flag === false hides the entry.
+// printer has no sidebar entry — it gates the printer options in
+// Settings.jsx instead. appointments / leads / ai_assistant have no entry
+// point anywhere, so they are not listed here either.
+export const PHX_NAV_FLAGS = {
+  'phx-udhaar': 'udhaar',
+  'phx-rewards': 'loyalty',
+  'phx-whatsapp': 'whatsapp_orders',
+  'phx-website': 'website',
+  'phx-branches': 'multi_branch',
+}
+
+/** True when a Phoenix nav item may show for these feature settings. */
+export function isPhxNavEnabled(itemId, features = {}) {
+  const flag = PHX_NAV_FLAGS[itemId]
+  return !flag || features[flag] !== false
+}
+
+// Tab list per mode. The 7-item sidebar (§7.2) is the organised presentation of these.
+export const POS_TABS = [
+  { id: 'dashboard', route: '#/pos', flag: null },
+  { id: 'billing', route: '#/pos/billing', flag: 'billing' },
+  { id: 'orders', route: '#/pos/orders', flag: 'billing' },
+  { id: 'tables', route: '#/pos/tables', flag: 'tables' },
+  { id: 'kot', route: '#/pos/kot', flag: 'kot' },
+  { id: 'inventory', route: '#/pos/inventory', flag: 'inventory' },
+  { id: 'customers', route: '#/pos/customers', flag: 'customers' },
+  { id: 'staff', route: '#/pos/staff', flag: 'staff' },
+  { id: 'deals', route: '#/pos/deals', flag: 'deals' },
+  { id: 'reports', route: '#/pos/reports', flag: 'reports' },
+  { id: 'accounts', route: '#/pos/accounts', flag: 'accounts' },
+  { id: 'settings', route: '#/pos/settings', flag: null },
 ]
+export const SCHOOL_TABS = [
+  { id: 'dashboard', route: '#/pos', flag: null },
+  { id: 'students', route: '#/pos/students', flag: null },
+  { id: 'fees', route: '#/pos/fees', flag: null },
+  { id: 'teachers', route: '#/pos/teachers', flag: null },
+  { id: 'reports', route: '#/pos/reports', flag: 'reports' },
+  { id: 'accounts', route: '#/pos/accounts', flag: 'accounts' },
+  { id: 'settings', route: '#/pos/settings', flag: null },
+]
+
+// Counter-sale modes never seat diners: no Tables, no KOT.
+export const COUNTER_TABS = POS_TABS.filter((tab) => tab.id !== 'tables' && tab.id !== 'kot')
+
+export function tabsForMode(mode, features = {}) {
+  const tabs = isSchoolMode(mode) ? SCHOOL_TABS
+    : ['restaurant', 'cafe', 'fast_food'].includes(mode) ? POS_TABS
+    : COUNTER_TABS
+  // Missing settings = all on. Hidden in real time when flag === false.
+  return tabs.filter((tab) => !tab.flag || features[tab.flag] !== false)
+}
+
+export const MONTHLY_PRICE_PKR = 1500
+export const TRIAL_DAYS = 7
+export const WHATSAPP_NUMBER = '+92 320 0025667'
+export const WHATSAPP_LINK = 'https://wa.me/923200025667?text=Assalam-o-Alaikum!%20I%20want%20to%20start%20the%207-day%20free%20trial%20of%20Zyam%20POS.'
