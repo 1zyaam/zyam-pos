@@ -429,6 +429,8 @@ export const phx = {
     shopName: 'Shop name',
     logo: 'Logo',
     uploadLogo: 'Upload a logo',
+    logoRemove: 'Remove logo',
+    logoInvalid: 'Please choose an image file.',
     webAddress: 'Web address',
     counterName: 'Counter name',
     askPin: 'Ask for the staff PIN at the counter',

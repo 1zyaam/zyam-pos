@@ -38,14 +38,18 @@ export default function OrderWeb({ slug }) {
     const list = site?.products || site?.menu || []
     return list.filter((p) => p.active !== false)
   }, [site])
+  // The live RPC returns a FLAT site object (no nested `business`) — the
+  // business fields live on `site` itself. Resolve it ONCE here so the
+  // tax rate, payments and contact details all read the same object.
+  const business = site?.business || site || {}
+  const taxRate = business?.branding?.tax_rate ?? 0.05
   const categories = useMemo(() => ['All', ...new Set(products.map((p) => p.category || p.category_name || 'General'))], [products])
   const visible = products.filter((p) => (cat === 'All' || (p.category || 'General') === cat) && p.name.toLowerCase().includes(search.toLowerCase()))
   const cartLines = Object.entries(cart).map(([id, qty]) => ({ product: products.find((p) => String(p.id) === id), qty })).filter((l) => l.product && l.qty > 0)
   const subtotal = cartLines.reduce((a, l) => a + l.product.price * l.qty, 0)
-  const taxRate = site?.business?.branding?.tax_rate ?? 0.05
   const tax = Math.round(subtotal * taxRate)
   const total = subtotal + tax
-  const payments = site?.payments || site?.business?.settings?.payments || {}
+  const payments = site?.payments || business?.settings?.payments || {}
   const enabledMethods = ['jazzcash', 'easypaisa'].filter((m) => payments[m]?.enabled && payments[m]?.account_number)
 
   useEffect(() => { if (enabledMethods.length && !method) setMethod(enabledMethods[0]) }, [enabledMethods, method])
@@ -69,7 +73,10 @@ export default function OrderWeb({ slug }) {
           p_items: cartLines.map((l) => ({ product_id: l.product.id, qty: l.qty })),
           p_customer_name: name.trim(), p_customer_phone: phone.trim(), p_delivery_address: address.trim(), p_method: method,
         })
-        setOrder({ order_no: res?.order_no || res?.id || '—', total, method, account: payments[method] })
+        // Confirmation shows the SERVER total (server re-prices + re-taxes);
+        // the client total is only a fallback. Keep order_id: the proof-sent
+        // RPC needs the uuid, not the order number.
+        setOrder({ id: res?.order_id || null, order_no: res?.order_no || res?.id || '—', total: res?.total ?? total, method, account: payments[method] })
       }
       setStep('done')
     } catch (e) { setFormError(e.message || t('errors.tryAgain')) } finally { setLoading(false) }
@@ -78,7 +85,6 @@ export default function OrderWeb({ slug }) {
   if (error) return <div className="mx-auto max-w-2xl px-4 py-10 text-center text-bad">{error}</div>
   if (!site) return <div className="mx-auto max-w-2xl space-y-3 px-4 py-10"><Skeleton className="h-10 w-56" /><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>
 
-  const business = site.business || site
   const waNumber = (business.whatsapp || '').replace(/\D/g, '')
   const bname = business.name || business.business_name || slug
   const bsub = [business.address, business.phone].filter(Boolean).join(' · ')
@@ -102,7 +108,13 @@ export default function OrderWeb({ slug }) {
               </>}
             </div>
             <a href={`https://wa.me/${waNumber}?text=${waText}`} target="_blank" rel="noreferrer"
-              onClick={() => { setProofSent(true); if (!isDemo()) rpc.markPaymentProofSent({ p_order_no: order.order_no }).catch(() => {}) }}
+              onClick={() => {
+                setProofSent(true)
+                // 014: mark_payment_proof_sent takes p_order_id (uuid) — the
+                // old call passed p_order_no (int) and always failed silently.
+                // Demo orders have no server id, so skip the call there.
+                if (!isDemo() && order.id) rpc.markPaymentProofSent({ p_order_id: order.id }).catch(() => {})
+              }}
               className="mt-4 flex h-12 items-center justify-center gap-2 rounded-lg bg-lime text-[15px] font-semibold text-limeink">
               <Icon.whatsapp size={18} /> {t('orderweb.sendScreenshot')}
             </a>

@@ -10,7 +10,7 @@ import { rpc } from '../../lib/rpc.js'
 import { enqueueOrder, isOnline } from '../../lib/offline.js'
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../theme/tokens.js'
 import { Button } from '../../components/Button.jsx'
-import { Icon } from '../../components/icons.jsx'
+import { Icon, foodIconFor, foodTintFor } from '../../components/icons.jsx'
 import { Modal, ConfirmModal, Field, TextInput, Select } from '../../components/Modal.jsx'
 import { Receipt } from '../../components/Receipt.jsx'
 import { StatusPill, orderStatusTone } from '../../components/Table.jsx'
@@ -31,6 +31,11 @@ export default function Billing({ business, tableId }) {
   const [table, setTable] = useState(tableId || '')
   const [waiter, setWaiter] = useState('')
   const [rider, setRider] = useState('')
+  // Delivery address (delivery type only): shown on the ticket + printed on
+  // the receipt bill, like the reference ad's delivery-bill popup. Stored
+  // server-side by place_order (migration 017, p_delivery_address); the
+  // Orders delivery panel reads it back from the order row.
+  const [address, setAddress] = useState('')
   const [customerId, setCustomerId] = useState('')
   const [payOpen, setPayOpen] = useState(false)
   // Split payment: 1+ lines of { method, amount }. Lines must sum to the
@@ -177,6 +182,7 @@ export default function Billing({ business, tableId }) {
           p_type: type, p_table_id: table || null, p_payments: [],
           p_waiter: waiter || null, p_customer_id: customerId || null,
           p_pay_full: false, p_delivery_boy: rider || null,
+          p_delivery_address: type === 'delivery' && address.trim() ? address.trim() : null,
         })
         setSentKot({ orderNo: res.order_no, firedAt, id: null, orderId: res.order_id })
         setSentCartKey(cartKey)
@@ -207,6 +213,7 @@ export default function Billing({ business, tableId }) {
       const payload = {
         items: cart.map((l) => ({ product_id: l.product_id, qty: l.qty, size: l.size || 'Regular', price: l.price })),
         type, tableId: table || null, waiter, rider, customerId: customerId || null,
+        address: type === 'delivery' ? address.trim() : '',
         method: payments.length > 1 ? 'split' : firstMethod, payments,
       }
       let order
@@ -237,6 +244,7 @@ export default function Billing({ business, tableId }) {
           p_type: type, p_table_id: table || null, p_payments: payments,
           p_waiter: waiter || null, p_customer_id: customerId || null,
           p_pay_full: false, p_delivery_boy: rider || null,
+          p_delivery_address: type === 'delivery' && address.trim() ? address.trim() : null,
         })
         order = {
           id: res.order_id, order_no: res.order_no,
@@ -246,8 +254,8 @@ export default function Billing({ business, tableId }) {
           items: receiptItems(), payment_method: payload.method, payments,
         }
       }
-      setDoneOrder(order)
-      setCart([]); setPayOpen(false); setTendered('')
+      setDoneOrder({ ...order, delivery_address: type === 'delivery' && address.trim() ? address.trim() : undefined, rider_name: type === 'delivery' && rider.trim() ? rider.trim() : undefined })
+      setCart([]); setPayOpen(false); setTendered(''); setAddress('')
       setSentKot(null); setSentCartKey('')
       const p = await listProducts(business.id).catch(() => null); if (p) setProducts(p)
       const o = await listOrders(business.id, 30).catch(() => null); if (o) setOrders(o)
@@ -324,8 +332,11 @@ export default function Billing({ business, tableId }) {
                   onClick={() => addToCart(p)}
                   onContextMenu={(e) => { e.preventDefault(); setModifierSize('Regular'); setModifier(p) }}
                   className={`min-h-[72px] cursor-pointer rounded-2xl border p-3 text-left transition-all active:scale-[0.97] ${out ? 'border-line bg-elevated opacity-50' : 'border-line bg-card hover:border-lime/60'}`}>
-                  <span className="block truncate text-[14px] font-semibold">{p.name}</span>
-                  <span className="tabular mt-0.5 block text-[15px] font-bold text-limetext">{formatMoney(p.price)}</span>
+                  <span className="flex items-start justify-between gap-2">
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${foodTintFor(p)}`}>{(() => { const F = foodIconFor(p); return <F size={20} /> })()}</span>
+                    <span className="tabular mt-1 text-[15px] font-bold text-limetext">{formatMoney(p.price)}</span>
+                  </span>
+                  <span className="mt-2 block truncate text-[14px] font-semibold">{p.name}</span>
                   <span className="mt-0.5 block text-[11px] text-ink2">
                     {out ? t('billing.outOfStock') : lowLeft ? t('billing.onlyLeft', { n: p.stock }) : `Stock: ${p.stock}`}
                   </span>
@@ -350,7 +361,10 @@ export default function Billing({ business, tableId }) {
               <TextInput placeholder={t('billing.waiter')} value={waiter} onChange={(e) => setWaiter(e.target.value)} />
             </div>
             {type === 'delivery' && (
-              <TextInput className="mt-2" placeholder={t('billing.rider')} value={rider} onChange={(e) => setRider(e.target.value)} />
+              <>
+                <TextInput className="mt-2" placeholder={t('billing.rider')} value={rider} onChange={(e) => setRider(e.target.value)} />
+                <TextInput className="mt-2" placeholder={t('orders.deliveryAddress')} value={address} onChange={(e) => setAddress(e.target.value)} />
+              </>
             )}
             <Select className="mt-2" value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Customer">
               <option value="">{t('billing.customer')} ({t('common.optional')})</option>
@@ -364,8 +378,12 @@ export default function Billing({ business, tableId }) {
                 <Icon.cart size={36} />
                 <p className="mt-3 text-[14px]">{t('billing.emptyTicket')}</p>
               </div>
-            ) : cart.map((l) => (
+            ) : cart.map((l) => {
+              const prod = (products || []).find((p) => p.id === l.product_id)
+              const F = foodIconFor(prod || { name: l.name })
+              return (
               <div key={lineKey(l)} className="mb-2 flex items-center gap-2">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${foodTintFor(prod || { name: l.name })}`}><F size={17} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px] font-medium">{l.name}</div>
                   <div className="tabular text-[12px] text-ink2">{formatMoney(l.price)} each{l.size === 'Large' ? ` · ${t('billing.sizeLarge')}` : ''}</div>
@@ -379,7 +397,8 @@ export default function Billing({ business, tableId }) {
                 </div>
                 <span className="tabular w-20 text-right text-[14px] font-semibold">{formatMoney(l.price * l.qty)}</span>
               </div>
-            ))}
+              )
+            })}
           </div>
 
           <div className="border-t border-line p-4">
@@ -389,13 +408,13 @@ export default function Billing({ business, tableId }) {
               <div className="flex justify-between pt-1 text-[20px] font-bold"><span>{t('common.total')}</span><span className="tabular"><CountUp value={total} money /></span></div>
               <p className="text-[11px] text-ink3">{t('billing.estimateNote')}</p>
             </div>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-col gap-2">
               {kotApplies && (
-                <Button variant="secondary" className="flex-1 whitespace-nowrap" icon={<Icon.kitchen size={16} />} disabled={cart.length === 0 || readOnly || sendingKot || !!sentKot} onClick={sendToKitchen}>
+                <Button variant="secondary" className="w-full" icon={<Icon.kitchen size={16} />} disabled={cart.length === 0 || readOnly || sendingKot || !!sentKot} onClick={sendToKitchen}>
                   {sentKot ? t('billing.kotSentLabel', { no: sentKot.orderNo }) : t('billing.sendKitchen')}
                 </Button>
               )}
-              <Button size="l" className="flex-[2]" disabled={cart.length === 0 || readOnly} onClick={openPay}>
+              <Button size="l" className="w-full" disabled={cart.length === 0 || readOnly} onClick={openPay}>
                 {t('billing.charge', { amount: formatMoney(total) })}
               </Button>
             </div>
@@ -432,6 +451,15 @@ export default function Billing({ business, tableId }) {
           <Button variant="secondary" onClick={() => setPayOpen(false)}>{t('common.cancel')}</Button>
           <Button size="l" loading={loading} onClick={checkout}>{t('billing.pay', { amount: formatMoney(total) })}</Button>
         </>}>
+        {type === 'delivery' && (
+          <div className="mb-4 flex items-start gap-3 rounded-xl border border-line bg-elevated p-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-lime/15 text-lime"><Icon.bike size={18} /></span>
+            <div className="min-w-0 text-[14px]">
+              <p className="font-semibold">{t('orders.deliveryTitle')} · {t('orders.itemsLabel', { n: cart.reduce((a, l) => a + l.qty, 0) })}</p>
+              <p className="truncate text-ink2">{address.trim() || '—'}{rider.trim() ? ` · ${rider.trim()}` : ''}</p>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-4 gap-2 text-center">
           {[
             [t('billing.totalDue'), total],

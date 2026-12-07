@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { t, formatMoney } from '../../lib/i18n/index.js'
 import { usePhxStore } from '../../lib/phoenix.js'
 import { PAYMENT_METHOD_LABELS } from '../../theme/tokens.js'
-import { Icon } from '../../components/icons.jsx'
+import { Icon, foodIconFor, foodTintFor } from '../../components/icons.jsx'
 import { Button } from '../../components/Button.jsx'
 import { Modal, Field, TextInput } from '../../components/Modal.jsx'
 import { pushToast } from '../../components/feedback.jsx'
@@ -16,6 +16,7 @@ export default function Counter() {
   const api = usePhxStore()
   const { store } = api
   const [mode, setMode] = useState('ready')
+  const [cat, setCat] = useState('All')
   const [query, setQuery] = useState('')
   const [lines, setLines] = useState([])
   // Split payment: 1+ lines of { method, amount } that must sum to the
@@ -31,9 +32,37 @@ export default function Counter() {
   const [otherOpen, setOtherOpen] = useState(false)
   const [other, setOther] = useState({ name: '', price: 0, qty: 1 })
   const [receipt, setReceipt] = useState(null)
+  // Real printing: the bill is rendered into the off-screen #print-area
+  // (tokens.css .print-only) and window.print() prints ONLY that area —
+  // the old toast-only "Print" never sent anything to a printer.
+  const [printDoc, setPrintDoc] = useState(null)
+  const doPrint = (doc) => {
+    setPrintDoc(doc)
+    setTimeout(() => window.print(), 100)
+    pushToast(t('phx.counter.printed'), { success: true })
+  }
+  const draftDoc = () => ({
+    shopName: store.settings.shopName, logo: store.settings.logo || '',
+    billNo, date: new Date().toISOString().slice(0, 10),
+    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    items: lines.map((l) => ({ name: l.name, qty: l.qty, lineTotal: l.price * l.qty })),
+    subtotal, discount, total, given, change,
+    payments: splitPayments, customerName: store.customers.find((c) => c.id === customerId)?.name || 'Walk-in',
+  })
+  const receiptDoc = () => receipt && ({
+    shopName: store.settings.shopName, logo: store.settings.logo || '',
+    billNo: `ZT-${String(receipt.orderNo).padStart(4, '0')}`, date: receipt.date, time: receipt.time,
+    items: receipt.items.map((l) => ({ name: l.name, qty: l.qty, lineTotal: l.lineTotal })),
+    subtotal: receipt.subtotal, discount: receipt.discount, total: receipt.total,
+    given: receipt.given, change: receipt.change,
+    payments: receipt.payments || [{ method: receipt.paymentMethod, amount: receipt.total }],
+    customerName: receipt.customerName || 'Walk-in',
+  })
 
+  const categories = useMemo(() => [...new Set(store.products.filter((p) => p.active).map((p) => p.category).filter(Boolean))], [store.products])
   const products = useMemo(() => store.products.filter((p) => p.active && p.type === (mode === 'ready' ? 'ready' : 'custom')
-    && p.name.toLowerCase().includes(query.toLowerCase())), [store.products, mode, query])
+    && (cat === 'All' || p.category === cat)
+    && p.name.toLowerCase().includes(query.toLowerCase())), [store.products, mode, cat, query])
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0)
   const total = Math.max(0, subtotal - discount)
   // "Give" is cash handed over: change comes from the cash lines only.
@@ -122,17 +151,25 @@ export default function Counter() {
                 className="h-11 w-full rounded-lg border border-line bg-card pr-3 pl-9 text-[15px] text-ink placeholder:text-ink3" />
             </div>
           </div>
+          <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+            {['All', ...categories].map((c) => (
+              <button key={c} type="button" onClick={() => setCat(c)}
+                className={`h-9 shrink-0 cursor-pointer rounded-full px-3.5 text-[13px] font-semibold ${cat === c ? 'bg-lime text-limeink' : 'border border-line bg-card text-ink'}`}>
+                {c === 'All' ? t('common.all') : c}
+              </button>
+            ))}
+          </div>
           {products.length ? (
             <div className="stagger grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {products.map((p) => (
                 <button key={p.id} type="button" onClick={() => addProduct(p)} disabled={p.stock <= 0}
                   className="pressable group rounded-2xl border border-line bg-card p-4 text-left hover:border-lime/60 disabled:opacity-50">
                   <span className="flex items-start justify-between gap-2">
-                    <span className="group-icon flex h-9 w-9 items-center justify-center rounded-full bg-lime/15 text-lime"><Icon.package size={17} /></span>
+                    <span className={`group-icon flex h-11 w-11 items-center justify-center rounded-xl ${foodTintFor(p)}`}>{(() => { const F = foodIconFor(p); return <F size={21} /> })()}</span>
                     <span className="tabular text-[15px] font-bold text-ink">{formatMoney(p.price)}</span>
                   </span>
                   <span className="mt-2 block truncate text-[14px] font-semibold text-ink">{p.name}</span>
-                  <span className="mt-0.5 block text-[12px] text-ink2">{p.stock <= 0 ? t('phx.counter.outOfStock') : `${p.stock} ${t('phx.counter.stockLeft')}`}</span>
+                  <span className="mt-0.5 block text-[12px] text-ink2">{p.category ? `${p.category} · ` : ''}{p.stock <= 0 ? t('phx.counter.outOfStock') : `${p.stock} ${t('phx.counter.stockLeft')}`}</span>
                 </button>
               ))}
             </div>
@@ -207,35 +244,19 @@ export default function Counter() {
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="secondary" onClick={clear} icon={<Icon.x size={15} />}>{t('phx.studio.clear')}</Button>
-            <Button variant="secondary" disabled={!lines.length} onClick={() => pushToast(t('phx.counter.printed'), { success: true })} icon={<Icon.printer size={15} />}>{t('phx.studio.print')}</Button>
+            <Button variant="secondary" disabled={!lines.length} onClick={() => doPrint(draftDoc())} icon={<Icon.printer size={15} />}>{t('phx.studio.print')}</Button>
             <Button className="flex-1" disabled={!lines.length} onClick={submit} icon={<Icon.check size={16} />}>{t('phx.studio.placeOrder')}</Button>
           </div>
         </PhxCard>
       </div>
       <Modal open={!!receipt} onClose={() => setReceipt(null)} title={t('phx.counter.receipt')}
         footer={<>
-          <Button variant="secondary" onClick={() => { pushToast(t('phx.counter.printed'), { success: true }) }} icon={<Icon.printer size={15} />}>{t('phx.studio.print')}</Button>
+          <Button variant="secondary" onClick={() => doPrint(receiptDoc())} icon={<Icon.printer size={15} />}>{t('phx.studio.print')}</Button>
           <Button onClick={() => setReceipt(null)}>{t('phx.studio.close')}</Button>
         </>}>
         {receipt && (
-          <div className="space-y-1 text-[14px]">
-            <p className="text-center text-[16px] font-bold">{store.settings.shopName}</p>
-            <p className="text-center text-ink2">{t('phx.counter.billNo')} ZT-{String(receipt.orderNo).padStart(4, '0')} · {receipt.date} {receipt.time}</p>
-            <div className="my-2 border-t border-dashed border-line" />
-            {receipt.items.map((l, i) => (
-              <div key={i} className="flex justify-between gap-2"><span>{l.name} ×{l.qty}</span><span className="tabular font-semibold">{formatMoney(l.lineTotal)}</span></div>
-            ))}
-            <div className="my-2 border-t border-dashed border-line" />
-            <MoneyRow label={t('phx.studio.subtotal')} value={receipt.subtotal} />
-            <MoneyRow label={t('phx.studio.discount')} value={receipt.discount} />
-            <MoneyRow label={t('phx.studio.total')} value={receipt.total} bold />
-            <MoneyRow label={t('phx.counter.give')} value={receipt.given} />
-            <MoneyRow label={t('phx.counter.changeDue')} value={receipt.change} />
-            <div className="my-2 border-t border-dashed border-line" />
-            {(receipt.payments || [{ method: receipt.paymentMethod, amount: receipt.total }]).map((p, i) => (
-              <div key={i} className="flex justify-between gap-2"><span>{methodLabel(p.method)}</span><span className="tabular font-semibold">{formatMoney(p.amount)}</span></div>
-            ))}
-            <p className="pt-2 text-center text-[13px] text-ink2">{t('phx.studio.paid')} · {receipt.customerName || ''}</p>
+          <div className="receipt-print rounded-xl p-5 text-[#111111]">
+            <BillReceipt doc={receiptDoc()} />
           </div>
         )}
       </Modal>
@@ -250,6 +271,41 @@ export default function Counter() {
           <Field label={t('phx.studio.qty')}><Stepper value={other.qty} min={1} onChange={(v) => setOther({ ...other, qty: v })} label="Quantity" /></Field>
         </div>
       </Modal>
+      {printDoc && (
+        <div id="print-area" className="print-only receipt-print" aria-hidden="true">
+          <BillReceipt doc={printDoc} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+// White receipt body (image-type style: white bg + dark ink even in the dark
+// app). Used by the receipt modal AND the off-screen #print-area.
+function BillReceipt({ doc }) {
+  if (!doc) return null
+  return (
+    <div className="space-y-1 text-[14px]">
+      <div className="flex flex-col items-center text-center">
+        {doc.logo && <img src={doc.logo} alt="" className="mb-2 max-h-12 max-w-[160px] object-contain" />}
+        <p className="text-[16px] font-bold">{doc.shopName}</p>
+        <p className="text-[12px] text-[#555]">{t('phx.counter.billNo')} {doc.billNo} · {doc.date} {doc.time}</p>
+      </div>
+      <div className="my-2 border-t border-dashed border-[#999]" />
+      {doc.items.map((l, i) => (
+        <div key={i} className="flex justify-between gap-2"><span>{l.name} ×{l.qty}</span><span className="tabular font-semibold">{formatMoney(l.lineTotal)}</span></div>
+      ))}
+      <div className="my-2 border-t border-dashed border-[#999]" />
+      <MoneyRow label={t('phx.studio.subtotal')} value={doc.subtotal} />
+      <MoneyRow label={t('phx.studio.discount')} value={doc.discount} />
+      <MoneyRow label={t('phx.studio.total')} value={doc.total} bold />
+      <MoneyRow label={t('phx.counter.give')} value={doc.given} />
+      <MoneyRow label={t('phx.counter.changeDue')} value={doc.change} />
+      <div className="my-2 border-t border-dashed border-[#999]" />
+      {(doc.payments || []).map((p, i) => (
+        <div key={i} className="flex justify-between gap-2"><span>{PAYMENT_METHOD_LABELS[p.method] || p.method}</span><span className="tabular font-semibold">{formatMoney(p.amount)}</span></div>
+      ))}
+      <p className="pt-2 text-center text-[13px] text-[#555]">{t('phx.studio.paid')} · {doc.customerName || ''}</p>
     </div>
   )
 }

@@ -429,6 +429,8 @@ export const phx = {
     shopName: 'دکان کا نام',
     logo: 'لوگو',
     uploadLogo: 'لوگو اپ لوڈ کریں',
+    logoRemove: 'لوگو ہٹائیں',
+    logoInvalid: 'براہ کرم تصویری فائل منتخب کریں۔',
     webAddress: 'ویب پتہ',
     counterName: 'کاؤنٹر کا نام',
     askPin: 'کاؤنٹر پر عملے کا پن مانگیں',

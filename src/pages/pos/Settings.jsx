@@ -59,6 +59,8 @@ export default function Settings({ business }) {
     accent_color: business?.branding?.accent_color || '#C6F135',
     font_family: business?.branding?.font_family || 'manrope',
     show_tax: business?.branding?.show_tax !== false,
+    // Restaurant POS system (master list): 'one' Phoenix-style, 'two' BizPOS-style.
+    restaurant_system: business?.restaurant_system === 'two' ? 'two' : 'one',
     features: { ...(business?.settings?.features || {}) },
     jazzcash_enabled: business?.settings?.payments?.jazzcash?.enabled ?? false,
     jazzcash_number: business?.settings?.payments?.jazzcash?.account_number || '',
@@ -86,6 +88,7 @@ export default function Settings({ business }) {
       if (isDemo()) {
         const b = getDemoBusiness()
         b.name = form.name; b.phone = form.phone; b.whatsapp = form.whatsapp; b.address = form.address
+        b.restaurant_system = form.restaurant_system
         b.branding = { ...b.branding, tax_rate: form.tax_off ? 0 : Math.min(40, Math.max(0, form.tax_rate)) / 100, receipt_footer: form.receipt_footer, invoice_prefix: form.invoice_prefix, currency: form.currency, accent_color: form.accent_color, font_family: form.font_family, show_tax: form.show_tax }
         b.settings = { ...b.settings, features: form.features, printer: { enabled: form.printer_enabled, size: form.printer_size, connection: form.printer_connection }, payments: { jazzcash: { enabled: form.jazzcash_enabled, account_number: form.jazzcash_number, account_title: form.jazzcash_title }, easypaisa: { enabled: form.easypaisa_enabled, account_number: form.easypaisa_number, account_title: form.easypaisa_title } } }
         try { sessionStorage.setItem('zyam_demo_business', JSON.stringify(b)) } catch { /* ignore */ }
@@ -98,7 +101,7 @@ export default function Settings({ business }) {
       const taxRate = form.tax_off ? 0 : Math.min(40, Math.max(0, form.tax_rate)) / 100
       const { error } = await supabase.from('businesses').update({
         name: form.name, phone: form.phone, whatsapp: form.whatsapp, email: form.email,
-        address: form.address, ntn_strn: form.ntn_strn,
+        address: form.address, ntn_strn: form.ntn_strn, restaurant_system: form.restaurant_system,
         branding: { ...(business.branding || {}), tax_rate: taxRate, receipt_footer: form.receipt_footer, invoice_prefix: form.invoice_prefix, currency: form.currency, accent_color: form.accent_color, font_family: form.font_family, show_tax: form.show_tax },
         settings: {
           ...(business.settings || {}), features: form.features,
@@ -236,6 +239,17 @@ export default function Settings({ business }) {
             </div>
           )}
           <h2 className="mt-6 mb-4 font-semibold">{t('settings.language')} / {t('settings.theme')}</h2>
+          {business?.mode === 'restaurant' && (
+            <div className="mt-6">
+              <Field label={t('auth.restaurantSystem')}>
+                <Select value={form.restaurant_system} onChange={(e) => set('restaurant_system', e.target.value)}>
+                  <option value="one">{t('auth.systemOne')} — {t('auth.systemOneB')}</option>
+                  <option value="two">{t('auth.systemTwo')} — {t('auth.systemTwoB')}</option>
+                </Select>
+              </Field>
+              <p className="mt-1 text-[13px] text-ink2">{t('settings.systemNote')}</p>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button variant={lang === 'en' ? 'primary' : 'secondary'} size="s" onClick={() => setLanguage('en')}>{t('settings.english')}</Button>
             <Button variant={lang === 'ur' ? 'primary' : 'secondary'} size="s" onClick={() => setLanguage('ur')}>{t('settings.urdu')}</Button>
@@ -270,6 +284,20 @@ export default function Settings({ business }) {
                 <Toggle checked={form.features[flag] !== false} label={flag} onChange={(v) => setFeature(flag, v)} />
               </div>
             ))}
+          </div>
+        </section>
+        {/* COA-MANUAL: Chart of Accounts — icon card + one big button. */}
+        <section className="rounded-2xl border border-line bg-card p-5">
+          <div className="flex items-center gap-4">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-lime/15 text-lime"><Icon.chart size={26} /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[18px] font-semibold">{t('coa.title')}</h2>
+              <p className="mt-0.5 text-[13px] text-ink2">{t('coa.openInSettings')}</p>
+            </div>
+            <a href="#/pos/settings/chart-of-accounts"
+              className="pressable inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-lime px-5 text-[15px] font-semibold text-limeink hover:bg-limehover">
+              <Icon.chart size={18} /> {t('coa.openCoa')} <Icon.arrowRight size={16} />
+            </a>
           </div>
         </section>
         <section className="rounded-2xl border border-line bg-card p-5 lg:col-span-2">

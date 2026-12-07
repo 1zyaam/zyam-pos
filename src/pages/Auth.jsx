@@ -36,6 +36,11 @@ export function Signup() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [mode, setMode] = useState(params.get('mode') || 'restaurant')
+  // Restaurant POS system choice (master list): System One = Phoenix-style
+  // (tables, merge/split, KOT, shifts); System Two = BizPOS-style
+  // (Walk In / Take Away / Delivery, photo menu, auto confirm, petty cash,
+  // approval workflow, live ETA). Owner + Customer sides stay the same.
+  const [system, setSystem] = useState(params.get('system') === 'two' ? 'two' : 'one')
   const [error, setError] = useState('')
   const [showPopup, setShowPopup] = useState(false)
 
@@ -47,7 +52,7 @@ export function Signup() {
     if (!username.trim()) { setError(t('auth.usernameOnly') + ' — ' + t('common.required')); return }
     if (!/^\S+@\S+\.\S+$/.test(email)) { setError(t('auth.invalidEmail')); return }
     if (!validPassword(password)) { setError(t('auth.passwordMin')); return }
-    startDemoSession(name.trim(), username.trim(), email.trim(), mode)
+    startDemoSession(name.trim(), username.trim(), email.trim(), mode, { restaurantSystem: system })
     setShowPopup(true)
   }
   const goDashboard = () => { setShowPopup(false); window.location.hash = '#/pos'; window.location.reload() }
@@ -63,6 +68,22 @@ export function Signup() {
           {MODE_KEYS.map((k) => <option key={k} value={k}>{t(`modes.${k}`)}</option>)}
         </Select>
       </Field>
+      {mode === 'restaurant' && (
+        <Field label={t('auth.restaurantSystem')}>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t('auth.restaurantSystem')}>
+            {[
+              { id: 'one', title: t('auth.systemOne'), body: t('auth.systemOneB') },
+              { id: 'two', title: t('auth.systemTwo'), body: t('auth.systemTwoB') },
+            ].map((s) => (
+              <button key={s.id} type="button" role="radio" aria-checked={system === s.id} onClick={() => setSystem(s.id)}
+                className={`cursor-pointer rounded-xl border p-3 text-left ${system === s.id ? 'border-lime bg-lime/10' : 'border-line bg-card hover:border-lime/60'}`}>
+                <span className="block text-[14px] font-semibold text-ink">{s.title}</span>
+                <span className="mt-1 block text-[12px] leading-snug text-ink2">{s.body}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
+      )}
       {error && <p className="text-[13px] font-medium text-bad" role="alert">{error}</p>}
       <Button size="l" className="w-full" onClick={submit}>{t('auth.createDemoAccount')}</Button>
       <button type="button" onClick={() => { startFixedDemo(); window.location.hash = '#/pos'; window.location.reload() }} className="w-full cursor-pointer rounded-lg border border-line py-3 text-[15px] font-medium text-ink hover:border-lime/60">

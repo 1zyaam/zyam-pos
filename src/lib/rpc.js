@@ -10,7 +10,23 @@ async function callRpc(name, args = {}, timeout = RPC_TIMEOUT_MS) {
 }
 
 export const rpc = {
-  placeOrder: (args) => callRpc('place_order', args),
+  // place_order gains p_delivery_address in migration 017. Until 017
+  // lands, the live server still runs the 10-arg signature and rejects
+  // the 11-arg call with PGRST202 ("Could not find the function") —
+  // retry once WITHOUT the address so checkout keeps working during
+  // rollout, and never retry anything else (a real failure must surface).
+  placeOrder: async (args) => {
+    try { return await callRpc('place_order', args) }
+    catch (e) {
+      const msg = String(e?.message || '')
+      const code = String(e?.code || '')
+      if (args.p_delivery_address !== undefined && (code === 'PGRST202' || /Could not find the function/i.test(msg))) {
+        const { p_delivery_address, ...rest } = args
+        return callRpc('place_order', rest)
+      }
+      throw e
+    }
+  },
   voidOrder: (args) => callRpc('void_order', args),
   recordPayment: (args) => callRpc('record_payment', args),
   setKotStatus: (args) => callRpc('set_kot_status', args),
@@ -40,4 +56,5 @@ export const rpc = {
   adminSetClientPassword: (args) => callRpc('admin_set_client_password', args, ADMIN_TIMEOUT_MS),
   adminLoginAsClient: (args) => callRpc('admin_login_as_client', args, ADMIN_TIMEOUT_MS),
   adminSetPin: (args) => callRpc('admin_set_pin', args, ADMIN_TIMEOUT_MS),
+  adminCreateBusiness: (args) => callRpc('admin_create_business', args, ADMIN_TIMEOUT_MS),
 }

@@ -261,6 +261,9 @@ button:active:not(:disabled) { scale: 0.98; }
 
 /* Receipt is always white (functional exception). */
 .receipt-print { background: #ffffff; color: #111111; }
+/* Print-only area (Counter bill): off-screen on screen, printed on paper.
+   The @media print rule below positions #print-area (ID beats this class). */
+.print-only { position: fixed; left: -10000px; top: 0; width: 80mm; }
 @media print {
   body * { visibility: hidden; }
   #print-area, #print-area * { visibility: visible; }

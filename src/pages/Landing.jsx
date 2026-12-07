@@ -53,7 +53,7 @@ export default function Landing() {
             <div className="mt-8 grid max-w-lg grid-cols-3 gap-3 text-center">
               <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">Rs 1,500</div><div className="text-[12px] text-ink2">{t('landing.perMonth')}</div></div>
               <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">7 {t('common.today') === 'Today' ? 'days' : 'دن'}</div><div className="text-[12px] text-ink2">{t('landing.trialDays')}</div></div>
-              <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">19</div><div className="text-[12px] text-ink2">business types</div></div>
+              <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">{MODE_KEYS.length}</div><div className="text-[12px] text-ink2">business types</div></div>
             </div>
           </div>
         </div>

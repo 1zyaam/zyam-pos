@@ -106,7 +106,6 @@ export default function Activity() {
           <option value="all">{t('phx.activity.everyone')}</option>
           {staffOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select></Field>
-        <Button variant="secondary" icon={<Icon.eye size={16} />} onClick={() => pushToast(t('phx.money.show'))}>{t('phx.money.show')}</Button>
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
         {CATS.map((c) => (

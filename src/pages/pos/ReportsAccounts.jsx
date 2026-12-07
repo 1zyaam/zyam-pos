@@ -1,7 +1,9 @@
 // ZYAM POS v2 — Reports + Accounts (Chart / Journal / Trial Balance / P&L) + day-close.
 import { useEffect, useMemo, useState } from 'react'
 import { t, formatMoney, formatDate } from '../../lib/i18n/index.js'
-import { getReportData, listAccounts, listJournal, postJournal, COA_SEED } from '../../lib/data.js'
+import { getReportData, listJournal, postJournal, COA_SEED } from '../../lib/data.js'
+// COA-MANUAL: journal-derived expenses + accounts with real balances.
+import { listExpenses, listAccountsWithBalances } from '../../lib/coa.js'
 import { localToday, localDateDaysAgo } from '../../lib/dates.js'
 import { PageHeader } from '../../components/chrome.jsx'
 import { StatCard } from '../../components/Card.jsx'
@@ -17,12 +19,19 @@ export function Reports({ business }) {
   const [from, setFrom] = useState(localToday())
   const [to, setTo] = useState(localToday())
   const [data, setData] = useState(null)
+  const [manualTotal, setManualTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [chartMode, setChartMode] = useState('sale')
   const pinBlocked = usePinBlocked()
   const load = async () => {
     setLoading(true)
-    try { setData(await getReportData(business.id, from, to)) } catch { pushToast(t('errors.loadFailed')) } finally { setLoading(false) }
+    try {
+      setData(await getReportData(business.id, from, to))
+      // COA-MANUAL: manual (journal) expenses in this range — shown on their
+      // own row below, NOT deducted from the sales profit above (see BUILD-LOG).
+      const ex = await listExpenses(business.id).catch(() => ({ items: [] }))
+      setManualTotal(ex.items.filter((i) => i.date >= from && i.date <= to).reduce((s, i) => s + i.amount, 0))
+    } catch { pushToast(t('errors.loadFailed')) } finally { setLoading(false) }
   }
   useEffect(() => { if (business) load() }, [business?.id])
   const exportCsv = () => {
@@ -78,6 +87,51 @@ export function Reports({ business }) {
           <StatCard label={t('reports.ordersCount')} icon={<Icon.receipt size={18} />} value={data.paid.length} />
           <StatCard label={t('reports.profit')} icon={<Icon.trending size={18} />} value={data.profit} money />
           <StatCard label={t('reports.discountGiven')} icon={<Icon.tag size={18} />} value={data.discount} money />
+        </div>
+        {/* COA-MANUAL: manual expenses for the range — own row, not in sales profit. */}
+        <a href="#/pos/expenses" className="pressable mt-3 flex items-center gap-3 rounded-2xl border border-line bg-card p-4 hover:border-lime/60">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-warn/15 text-warn"><Icon.wallet size={20} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold">{t('expenses.manualTotalRange')}</span>
+            <span className="block truncate text-[12px] text-ink2">{t('expenses.manualTotalNote')}</span>
+          </span>
+          <span className="tabular text-[18px] font-bold">{formatMoney(manualTotal)}</span>
+          <Icon.arrowRight size={16} className="shrink-0 text-ink2" />
+        </a>
+        {/* GST report (stage A): the Phoenix Admin Reports page had the only
+            GST view, and it estimates from a separate in-memory store. This
+            card reports GST from the REAL orders in this range: the server
+            stores a tax line on every order, so collected GST is the exact
+            sum of those lines — never estimated. Rate comes from Settings
+            (GST 0–40%, 5% default); a 0% setting means tax off. */}
+        <div className="mt-4 rounded-2xl border border-line bg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[20px] font-semibold">{t('gstReport.tab')} — {t('gstReport.collected')}</h3>
+            <Button variant="secondary" size="s" icon={<Icon.settings size={16} />} onClick={() => { window.location.hash = '#/pos/settings' }}>{t('gstReport.changeRate')}</Button>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <div className="text-[13px] text-ink2">{t('gstReport.collected')}</div>
+              <div className="tabular text-xl font-bold"><CountUp value={data.paid.reduce((a, o) => a + (o.tax || 0), 0)} money /></div>
+              <div className="text-[12px] text-ink2">{t('gstReport.rateSub', { rate: Math.round((business?.branding?.tax_rate ?? 0.05) * 100) })}</div>
+            </div>
+            <div>
+              <div className="text-[13px] text-ink2">{t('gstReport.taxable')}</div>
+              <div className="tabular text-xl font-bold"><CountUp value={data.total} money /></div>
+              <div className="text-[12px] text-ink2">{t('phx.adminReports.billsCount', { n: data.paid.length })}</div>
+            </div>
+            <div>
+              <div className="text-[13px] text-ink2">{t('gstReport.exempt')}</div>
+              <div className="tabular text-xl font-bold">{formatMoney(0)}</div>
+              <div className="text-[12px] text-ink2">{t('gstReport.exemptSub')}</div>
+            </div>
+            <div>
+              <div className="text-[13px] text-ink2">{t('gstReport.ratePct')}</div>
+              <div className="tabular text-xl font-bold">{Math.round((business?.branding?.tax_rate ?? 0.05) * 100)}%</div>
+              <div className="text-[12px] text-ink2">{business?.branding?.tax_rate == null ? t('gstReport.defaultRate') : t('gstReport.setRate')}</div>
+            </div>
+          </div>
+          <p className="mt-3 rounded-lg border border-line bg-elevated p-3 text-[13px] text-ink2">{t('gstReport.note', { rate: Math.round((business?.branding?.tax_rate ?? 0.05) * 100) })}</p>
         </div>
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           <div className="rounded-2xl border border-line bg-card p-5">
@@ -140,8 +194,11 @@ export function Accounts({ business }) {
   const [entryOpen, setEntryOpen] = useState(false)
   const [seeded, setSeeded] = useState(false)
   const pinBlocked = usePinBlocked()
+  // COA-MANUAL: balances now come from the journal (fn_account_balances RPC,
+  // or the 100-entry fallback until migration 016 lands), so P&L / trial
+  // reflect real numbers instead of the old 0/undefined balances.
   const load = async () => {
-    const a = await listAccounts(business.id).catch(() => [])
+    const a = await listAccountsWithBalances(business.id).catch(() => [])
     setAccounts(a)
     const j = await listJournal(business.id).catch(() => [])
     setJournal(j)

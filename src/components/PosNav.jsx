@@ -17,8 +17,12 @@ import { Badge } from './Table.jsx'
 const TAB_ICONS = {
   dashboard: Icon.home, billing: Icon.cart, orders: Icon.receipt, tables: Icon.table,
   kot: Icon.kitchen, inventory: Icon.box, customers: Icon.users, staff: Icon.user,
-  deals: Icon.tag, reports: Icon.chart, accounts: Icon.wallet, settings: Icon.settings,
+  deals: Icon.tag, reports: Icon.chart, accounts: Icon.wallet, expenses: Icon.wallet, settings: Icon.settings,
   students: Icon.grad, fees: Icon.wallet, teachers: Icon.book,
+  // 19-mode hubs + Academy + Restaurant System Two.
+  perfume: Icon.bottle, quick_sale: Icon.zap, hotel: Icon.home, gym: Icon.zap,
+  clinic: Icon.plus, laboratory: Icon.flask, distributor: Icon.truck,
+  auto_moto: Icon.car, small_business: Icon.box, academy: Icon.grad, system2: Icon.cart,
 }
 
 // ZYAM POS v4 — Customize POS menu (store.customize.posMenu, saved by
@@ -135,6 +139,14 @@ export function PosNav({ business, businesses, onSwitchBusiness, theme, onThemeC
     tabsForMode(business?.mode || 'restaurant', features),
     (tab) => TAB_POS_MENU_ID[tab.id] || tab.id, posMenu,
   )
+  // COA-MANUAL: Expenses is ungated (not a feature flag) — always right
+  // after Accounts, whatever the mode / customised menu does. Inserted here,
+  // after applyPosMenu, so it can never be reordered or hidden by it.
+  const expensesTab = { id: 'expenses', route: '#/pos/expenses', flag: null }
+  const accountsIdx = tabs.findIndex((tb) => tb.id === 'accounts')
+  const navTabs = accountsIdx >= 0
+    ? [...tabs.slice(0, accountsIdx + 1), expensesTab, ...tabs.slice(accountsIdx + 1)]
+    : [...tabs, expensesTab]
   const activeId = routeToTab(route)
 
   const logout = async () => {
@@ -152,7 +164,7 @@ export function PosNav({ business, businesses, onSwitchBusiness, theme, onThemeC
           <Icon.plus size={18} /> {t('common.newOrder')}
         </a>
       )}
-      {tabs.map((tab) => {
+      {navTabs.map((tab) => {
         const Ico = TAB_ICONS[tab.id] || Icon.home
         const active = activeId === tab.id
         const badge = tab.id === 'orders' ? openOrders : tab.id === 'inventory' ? lowStock : 0
@@ -351,6 +363,9 @@ export function routeToTab(route) {
     const key = seg.replace(/^phx\//, '')
     return PHX_ROUTE_TO_TAB[key] || 'phx-today'
   }
+  // 19-mode hubs: #/pos/mode/<key> highlights that mode's sidebar tab.
+  if (seg.startsWith('mode/')) return seg.replace(/^mode\//, '')
+  if (seg === 'rest2') return 'system2'
   return seg || 'dashboard'
 }
 

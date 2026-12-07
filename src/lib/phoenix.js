@@ -262,7 +262,7 @@ export function phxSeed() {
     dayCloseAt: '04:00', counterName: 'Main Counter', askPinAtCounter: true,
     receiptPrinter: false, defaultOrderType: 'takeaway', roundTotal: 'none',
     paperWidth: '80mm', trialEnds: '2026-12-17', plan: 'Standard',
-    webSlug: 'zyam-tech-agency-pk',
+    webSlug: 'zyam-tech-agency-pk', logo: '',
   }
 
   const website = {

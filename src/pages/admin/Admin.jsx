@@ -31,19 +31,36 @@ function demoClientsFromSeed() {
     orders = s.orders || []; products = s.products || []; customers = s.customers || []
     staff = s.staff || []; students = s.students || []
   } catch { /* demo store unavailable — zero counts below */ }
-  const revenue = orders.reduce((a, o) => a + (o.total || 0), 0)
+  const revenue = orders.filter((o) => o.status === 'paid').reduce((a, o) => a + (o.total || 0), 0)
   const createdAt = b.trial_ends_at
     ? new Date(new Date(b.trial_ends_at).getTime() - 7 * 86400000).toISOString()
     : new Date().toISOString()
   return [{
     id: b.id || 'demo-business', name: b.name, slug: b.slug, mode: b.mode,
-    owner_email: b.email || '', status: b.status || 'trial', is_demo: true,
+    owner_email: b.email || '', email: b.email || '', status: b.status || 'trial', is_demo: true,
     trial_ends_at: b.trial_ends_at || null, subscription_ends_at: null,
     last_seen_at: new Date().toISOString(), orders_count: orders.length, revenue,
     phone: b.phone || '', whatsapp: b.whatsapp || '', address: b.address || '',
-    created_at: createdAt,
+    created_at: createdAt, settings: b.settings || { features: {} },
     counts: { orders: orders.length, products: products.length, customers: customers.length, staff: staff.length, students: students.length },
   }]
+}
+
+// Live RPC rows use different field names than the panel reads:
+// admin_list_businesses returns `email` (not owner_email), no `revenue`
+// before migration 012, and flat *_count fields (not a `counts` object).
+// Normalise once here so every tab reads the same shape.
+function normalizeClient(r) {
+  return {
+    ...r,
+    owner_email: r.owner_email || r.email || '',
+    revenue: typeof r.revenue === 'number' ? r.revenue : 0,
+    counts: r.counts || {
+      orders: r.orders_count ?? 0, products: r.products_count ?? 0,
+      customers: r.customers_count ?? 0, staff: r.staff_count ?? 0,
+      students: r.students_count ?? 0,
+    },
+  }
 }
 
 // Temporary password shown once after a real admin reset (never emailed,
@@ -90,6 +107,7 @@ export default function Admin() {
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [activity, setActivity] = useState([])
+  const [stats, setStats] = useState(null) // live admin_stats (totals, revenue, auth key status)
   const [showAddClient, setShowAddClient] = useState(false)
   const [pendingClients, setPendingClients] = useState([])
   const { theme, setTheme } = useAdminTheme()
@@ -102,18 +120,46 @@ export default function Admin() {
     return () => { if (getLang() !== prev) setLang(prev) }
   }, [])
 
+  // Live load: clients list + dashboard stats + activity log, in parallel.
+  // Stats carry the REAL total revenue and per-business revenue (the list
+  // has no revenue before migration 012); activity fills the Activity tab,
+  // which used to stay empty in live mode because nothing ever fetched it.
+  const loadAll = async (tok) => {
+    if (isDemo()) { setClients(demoClientsFromSeed()); return }
+    if (!BACKEND_CONFIGURED) { setClients(demoClientsFromSeed()); return }
+    const [listRes, statsRes, actRes] = await Promise.allSettled([
+      rpc.adminListBusinesses({ p_token: tok }),
+      rpc.adminStats({ p_token: tok }),
+      rpc.adminListActivity({ p_token: tok }),
+    ])
+    if (listRes.status === 'rejected') throw listRes.reason
+    let list = Array.isArray(listRes.value) ? listRes.value : listRes.value?.businesses || []
+    list = list.map(normalizeClient)
+    if (statsRes.status === 'fulfilled' && statsRes.value) {
+      const s = statsRes.value
+      setStats(s)
+      // Per-business revenue fallback (list rows have none before 012):
+      // admin_stats.revenue_by_business is keyed by business name.
+      const byName = {}
+      for (const r of s.revenue_by_business || []) byName[r.business_name] = r.total
+      list = list.map((c) => (typeof c.revenue === 'number' && c.revenue > 0) || !(c.name in byName)
+        ? c : { ...c, revenue: byName[c.name] || 0 })
+    }
+    if (actRes.status === 'fulfilled' && Array.isArray(actRes.value)) {
+      setActivity(actRes.value.map((a) => ({
+        id: a.id, business_id: a.business_id, business: a.business_name,
+        action: a.action, detail: a.detail, created_at: a.created_at,
+      })))
+    }
+    setClients(list)
+  }
+
   useEffect(() => {
     if (!token) return undefined
     let alive = true
     const load = async () => {
-      // Demo mode is local-only: never call the live admin RPCs with a fake token.
-      if (isDemo()) { if (alive) setClients(demoClientsFromSeed()); return }
-      try {
-        if (BACKEND_CONFIGURED) {
-          const list = await rpc.adminListBusinesses({ p_token: token })
-          if (alive) setClients(Array.isArray(list) ? list : list?.businesses || [])
-        } else if (alive) setClients(demoClientsFromSeed())
-      } catch { if (alive) { setClients([]); setError(t('admin.rpcUnavailable')) } }
+      try { if (alive) await loadAll(token) }
+      catch { if (alive) { setClients([]); setError(t('admin.rpcUnavailable')) } }
     }
     load()
     const iv = setInterval(load, 60000)
@@ -121,15 +167,17 @@ export default function Admin() {
   }, [token])
 
   const logout = () => {
-    try { sessionStorage.removeItem('zyam_admin_token') } catch { /* ignore */ }
+    try { sessionStorage.removeItem('zyam_admin_token'); sessionStorage.removeItem('zyam_admin_username') } catch { /* ignore */ }
     setToken(null)
   }
 
   // Demo / offline: the client is created locally and appears in the list.
+  // Live: the client is created for real by admin_create_business and the
+  // created row (with its temp password) is passed back by the modal.
   const handleClientCreated = (client) => {
     setClients((cs) => [...(cs || []), client])
-    setActivity((a) => [{ id: Date.now(), business: client.name, action: 'Created', detail: 'Demo client', created_at: new Date().toISOString() }, ...a])
-    pushToast(t('admin.clientCreated'))
+    setActivity((a) => [{ id: Date.now(), business: client.name, action: 'Created', detail: client.is_demo ? 'Demo client' : 'Live client — admin_create_business', created_at: new Date().toISOString() }, ...a])
+    pushToast(client.is_demo ? t('admin.clientCreated') : t('admin.clientCreatedLive'))
   }
   // Live: no admin create RPC exists, so the details are kept as a pending
   // record the admin can action once the service-role key is set.
@@ -149,8 +197,10 @@ export default function Admin() {
   const trialCount = (clients || []).filter((c) => c.status === 'trial').length
   const activeCount = (clients || []).filter((c) => c.status === 'active').length
   const frozenCount = (clients || []).filter((c) => c.status === 'frozen' || c.status === 'suspended').length
-  const totalRevenue = (clients || []).reduce((a, c) => a + (c.revenue || 0), 0)
-  const onlineNow = (clients || []).filter((c) => presence(c.last_seen_at).online).length
+  const totalRevenue = stats?.totals?.total_revenue
+    ?? (clients || []).reduce((a, c) => a + (c.revenue || 0), 0)
+  const onlineNow = stats?.totals?.online_now
+    ?? (clients || []).filter((c) => presence(c.last_seen_at).online).length
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -168,7 +218,7 @@ export default function Admin() {
             className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg bg-elevated text-ink hover:bg-modal">
             {theme === 'dark' ? <Icon.sun size={18} /> : <Icon.moon size={18} />}
           </button>
-          <Button variant="secondary" size="s" icon={<Icon.refresh size={15} />} onClick={() => { setClients(null); if (isDemo()) { setClients(demoClientsFromSeed()); return } rpc.adminListBusinesses({ p_token: token }).then((l) => setClients(Array.isArray(l) ? l : l?.businesses || [])).catch(() => setClients([])) }}>{t('common.refresh')}</Button>
+          <Button variant="secondary" size="s" icon={<Icon.refresh size={15} />} onClick={() => { setClients(null); setError(''); loadAll(token).catch(() => { setClients([]); setError(t('admin.rpcUnavailable')) }) }}>{t('common.refresh')}</Button>
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-lime text-[15px] font-bold text-limeink">Z</span>
           <Button variant="ghost" size="s" onClick={logout}>{t('common.logout')}</Button>
         </div>
@@ -189,18 +239,23 @@ export default function Admin() {
             frozenCount={frozenCount} totalRevenue={totalRevenue} onlineNow={onlineNow} onSelect={(c) => { setSelected(c); setTab('clients') }} />
         )}
         {tab === 'clients' && (
-          selected ? <ClientDetail client={selected} onBack={() => setSelected(null)} onUpdate={(patch) => {
+          selected ? <ClientDetail client={selected} onBack={() => setSelected(null)} sessionActivity={activity} onDetail={(patch) => {
+            // Silent merge from admin_business_detail — no activity entry:
+            // loading the detail is a read, not an admin action.
+            setClients((cs) => cs.map((x) => x.id === selected.id ? { ...x, ...patch } : x))
+            setSelected((s) => ({ ...s, ...patch }))
+          }} onUpdate={(patch) => {
             setClients((cs) => cs.map((x) => x.id === selected.id ? { ...x, ...patch } : x))
             setSelected((s) => ({ ...s, ...patch }))
             setActivity((a) => [{ id: Date.now(), business: selected.name, action: 'Updated', detail: Object.keys(patch).join(', '), created_at: new Date().toISOString() }, ...a])
           }} /> : <>
-            <ClientsTable clients={filtered} onSelect={setSelected} onAdd={() => setShowAddClient(true)} pending={pendingClients} />
+            <ClientsTable clients={filtered} onSelect={setSelected} onAdd={() => setShowAddClient(true)} pending={pendingClients} search={search} />
             <AddClientModal open={showAddClient} onClose={() => setShowAddClient(false)} onCreated={handleClientCreated} onPending={handleClientPending} />
           </>
         )}
         {tab === 'reports' && <AdminReports clients={clients} totalRevenue={totalRevenue} onlineNow={onlineNow} />}
         {tab === 'activity' && <AdminActivity activity={activity} clients={clients} />}
-        {tab === 'settings' && <AdminSettings onLogout={logout} />}
+        {tab === 'settings' && <AdminSettings onLogout={logout} authConfigured={stats?.auth_admin_configured} />}
       </main>
     </div>
   )
@@ -221,6 +276,7 @@ function AdminLogin({ onLogin }) {
     try {
       const res = await rpc.adminLogin({ p_username: username.trim(), p_password: password })
       if (res?.error || !res?.token) { setError('Wrong username or password.'); return }
+      try { sessionStorage.setItem('zyam_admin_username', username.trim()) } catch { /* ignore */ }
       onLogin(res.token)
     } catch { setError(t('auth.serverUnavailable')) } finally { setLoading(false) }
   }
@@ -321,8 +377,11 @@ function AdminDashboard({ clients, totalClients, trialCount, activeCount, frozen
   )
 }
 
-function ClientsTable({ clients, onSelect, onAdd, pending = [] }) {
+function ClientsTable({ clients, onSelect, onAdd, pending = [], search = '' }) {
   if (!clients) return <TableSkeleton />
+  // Empty with an active search is a no-match, not missing demo data — the
+  // demo-unavailable message must not appear for a search that found nothing.
+  if (clients.length === 0 && search.trim()) return <EmptyState art="customers" title="No clients found" body="Try a different search." />
   if (clients.length === 0 && isDemo()) return (
     <div>
       <div className="mb-3 flex items-center justify-between">
@@ -371,10 +430,10 @@ function ClientsTable({ clients, onSelect, onAdd, pending = [] }) {
   )
 }
 
-// Clients collected in live mode that cannot be created yet: there is no
-// admin create RPC, and real businesses are created by the Supabase trigger
-// on auth.users signup, which needs the service-role key. These records are
-// kept visible here so the admin can action them — never shown as created.
+// Clients collected in live mode that cannot be created yet: the
+// admin_create_business RPC (migration 012) or the Vault service-role key
+// it needs is not live yet. These records are kept visible here so the
+// admin can action them — never shown as created.
 function PendingClients({ pending = [] }) {
   if (!pending.length) return null
   return (
@@ -402,10 +461,11 @@ function AddClientModal({ open, onClose, onCreated, onPending }) {
   const [mode, setMode] = useState('restaurant')
   const [phone, setPhone] = useState('')
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState(null) // pending record just saved (live mode)
-  const reset = () => { setName(''); setOwner(''); setEmail(''); setMode('restaurant'); setPhone(''); setError(''); setSaved(null) }
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(null) // pending record, or created client (live mode)
+  const reset = () => { setName(''); setOwner(''); setEmail(''); setMode('restaurant'); setPhone(''); setError(''); setBusy(false); setSaved(null) }
   const close = () => { reset(); onClose() }
-  const submit = () => {
+  const submit = async () => {
     setError('')
     if (!name.trim()) { setError(t('common.required')); return }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setError(t('auth.invalidEmail')); return }
@@ -415,22 +475,56 @@ function AddClientModal({ open, onClose, onCreated, onPending }) {
       const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'demo-client'
       onCreated({
         id: `demo-${Date.now()}`, name: name.trim(), slug, mode, owner_name: owner.trim(),
-        owner_email: email.trim(), status: 'trial', is_demo: true,
+        owner_email: email.trim(), email: email.trim(), status: 'trial', is_demo: true,
         trial_ends_at: new Date(Date.now() + 7 * 86400000).toISOString(), subscription_ends_at: null,
         last_seen_at: now, orders_count: 0, revenue: 0,
         phone: phone.trim(), whatsapp: phone.trim().replace(/\D/g, ''), address: '',
-        created_at: now, counts: { orders: 0, products: 0, customers: 0, staff: 0, students: 0 },
+        created_at: now, settings: { features: {} },
+        counts: { orders: 0, products: 0, customers: 0, staff: 0, students: 0 },
       })
       close()
       return
     }
-    // Live: no admin_create_business RPC exists, and a real business only
-    // comes into being via the Supabase trigger on auth.users signup —
-    // creating that user needs the service-role key. Save the details as a
-    // pending record instead of faking a successful creation.
-    const rec = { id: `pending-${Date.now()}`, business: name.trim(), owner: owner.trim(), email: email.trim(), mode, phone: phone.trim(), created_at: now }
-    onPending(rec)
-    setSaved(rec)
+    // Live: create a REAL client via admin_create_business (migration 012) —
+    // auth user + business row + 7-day trial, temp password shown once.
+    const tok = liveAdminToken()
+    if (!tok) { setError(t('admin.sessionExpired')); return }
+    setBusy(true)
+    try {
+      const res = await rpc.adminCreateBusiness({
+        p_token: tok, p_business_name: name.trim(), p_owner_name: owner.trim(),
+        p_email: email.trim(), p_mode: mode, p_phone: phone.trim() || null,
+      })
+      if (!res?.ok || !res?.business_id) throw new Error('create_failed')
+      const client = normalizeClient({
+        id: res.business_id, name: res.name, slug: res.slug, mode: res.mode,
+        email: res.email, owner_email: res.email, status: res.status || 'trial',
+        trial_ends_at: res.trial_ends_at || null, subscription_ends_at: null,
+        last_seen_at: null, orders_count: 0, revenue: 0,
+        phone: res.phone || phone.trim(), whatsapp: (res.phone || phone.trim()).replace(/\D/g, ''),
+        address: '', created_at: res.created_at || now,
+        counts: { orders: 0, products: 0, customers: 0, staff: 0, students: 0 },
+      })
+      onCreated(client)
+      setSaved({ created: true, ...res })
+    } catch (e) {
+      const msg = String(e?.message || '')
+      // The create RPC (or the Vault service-role key it needs) is not live
+      // yet: save the details as a pending record instead of faking success.
+      if (msg.includes('service_key_not_configured') || msg.includes('PGRST202') || msg.includes('Could not find the function')) {
+        const rec = { id: `pending-${Date.now()}`, business: name.trim(), owner: owner.trim(), email: email.trim(), mode, phone: phone.trim(), created_at: now }
+        onPending(rec)
+        setSaved(rec)
+      } else if (msg.includes('auth_api_error_422') || msg.includes('already registered') || msg.includes('duplicate')) {
+        setError(t('admin.createEmailExists'))
+      } else if (msg.includes('invalid_email')) {
+        setError(t('auth.invalidEmail'))
+      } else if (msg.includes('invalid_mode')) {
+        setError(t('admin.createInvalidMode'))
+      } else {
+        setError(t('admin.createFailed'))
+      }
+    } finally { setBusy(false) }
   }
   return (
     <Modal open={open} onClose={close} title={t('admin.addClientTitle')}
@@ -438,9 +532,21 @@ function AddClientModal({ open, onClose, onCreated, onPending }) {
         ? <Button onClick={close}>{t('demo.gotIt')}</Button>
         : <>
           <Button variant="secondary" onClick={close}>{t('common.cancel')}</Button>
-          <Button onClick={submit}>{t('admin.createClient')}</Button>
+          <Button onClick={submit} loading={busy}>{t('admin.createClient')}</Button>
         </>}>
-      {saved ? (
+      {saved?.created ? (
+        <div>
+          <p className="text-[14px] font-semibold text-limetext">{t('admin.clientCreatedLive')}</p>
+          <p className="mt-2 text-[14px] text-ink2">
+            {saved.name} · {saved.email} · {saved.mode} · {t('admin.trialEnds')} {formatDate(saved.trial_ends_at)}
+          </p>
+          <p className="mt-3 rounded-lg border border-lime/30 bg-lime/10 p-3 text-[13px] font-semibold text-limetext">
+            {t('admin.tempPasswordShownOnce')} <span className="mono">{saved.temp_password}</span> — {t('admin.shownOnceOnly')}
+            <button type="button" className="ml-2 cursor-pointer underline" onClick={() => { navigator.clipboard?.writeText(saved.temp_password).catch(() => {}); pushToast(t('common.copied')) }}>{t('common.copy')}</button>
+          </p>
+          <p className="mt-2 text-[12px] text-ink2">{t('admin.tempPasswordNote')}</p>
+        </div>
+      ) : saved ? (
         <div>
           <p className="text-[14px] text-ink2">{t('admin.pendingNote')}</p>
           <p className="mt-3 rounded-lg bg-elevated p-3 text-[13px] text-ink">
@@ -465,7 +571,7 @@ function AddClientModal({ open, onClose, onCreated, onPending }) {
   )
 }
 
-function ClientDetail({ client, onBack, onUpdate }) {
+function ClientDetail({ client, onBack, onUpdate, onDetail, sessionActivity: sessionActivityProp }) {
   const [confirm, setConfirm] = useState(null) // 'freeze' | 'suspend'
   const [password, setPassword] = useState('')
   const [pin, setPin] = useState('')
@@ -473,14 +579,45 @@ function ClientDetail({ client, onBack, onUpdate }) {
   const [resetBusy, setResetBusy] = useState(false)
   const [subDate, setSubDate] = useState(client.subscription_ends_at || '')
   const [features, setFeatures] = useState({})
+  const [detail, setDetail] = useState(null) // live admin_business_detail (counts + settings + activity)
+  const [detailError, setDetailError] = useState('')
   // Switching directly from one client to another keeps this component
   // mounted — reset per-client form state when the client changes.
   useEffect(() => {
     setPassword(''); setPin(''); setShown(null); setConfirm(null)
     setSubDate(client.subscription_ends_at || '')
-    setFeatures({})
+    setDetail(null); setDetailError('')
+    // Feature toggles start from the client's REAL settings — never all-on
+    // by default. Live: admin_business_detail.settings.features; demo: the
+    // demo business settings carried on the client record.
+    setFeatures({ ...(client.settings?.features || {}) })
+    const tok = liveAdminToken()
+    if (!tok) return undefined
+    let alive = true
+    rpc.adminBusinessDetail({ p_token: tok, p_business_id: client.id })
+      .then((d) => {
+        if (!alive || !d?.business) return
+        setDetail(d)
+        setFeatures({ ...(d.business.settings?.features || {}) })
+        onDetail({
+          owner_email: d.business.email || client.owner_email,
+          phone: d.business.phone || client.phone,
+          whatsapp: d.business.whatsapp || client.whatsapp,
+          address: d.business.address || client.address,
+          counts: d.counts || client.counts,
+          settings: d.business.settings || client.settings,
+        })
+      })
+      .catch(() => { if (alive) setDetailError(t('admin.detailUnavailable')) })
+    return () => { alive = false }
   }, [client.id])
   const p = presence(client.last_seen_at)
+  const detailActivity = detail?.recent_activity || []
+  // Per-client activity: live rows from admin_business_detail first, then
+  // this session's own actions for this client (e.g. a freeze just done).
+  const sessionActivity = (sessionActivityProp || []).filter((a) => a.business === client.name)
+  const seen = new Set(detailActivity.map((a) => `${a.action}|${a.created_at}`))
+  const clientActivity = [...detailActivity, ...sessionActivity.filter((a) => !seen.has(`${a.action}|${a.created_at}`))]
   const setAccess = async (status) => {
     const tok = liveAdminToken()
     if (tok) {
@@ -539,6 +676,9 @@ function ClientDetail({ client, onBack, onUpdate }) {
       try { await rpc.adminUpdateBusinessSettings({ p_token: tok, p_business_id: client.id, p_settings: { features } }) }
       catch (e) { pushToast(e.message || 'Could not save features.'); return }
     }
+    // Demo/offline: keep the toggles on the client record so they survive
+    // leaving and re-opening the detail view.
+    onDetail({ settings: { ...(client.settings || {}), features } })
     pushToast(t('common.saved'))
   }
   return (
@@ -598,11 +738,11 @@ function ClientDetail({ client, onBack, onUpdate }) {
           <div className="mt-3 space-y-3">
             <div className="flex gap-2">
               <TextInput type="password" placeholder="New password (min 8 chars)" value={password} onChange={(e) => setPassword(e.target.value)} />
-              <Button size="s" onClick={setClientPassword}>{t('admin.setPassword')}</Button>
+              <Button size="s" className="shrink-0 whitespace-nowrap" onClick={setClientPassword}>{t('admin.setPassword')}</Button>
             </div>
             <div className="flex gap-2">
               <TextInput inputMode="numeric" maxLength={6} placeholder="New 6-digit PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
-              <Button size="s" onClick={setClientPin}>{t('admin.setPin')}</Button>
+              <Button size="s" className="shrink-0 whitespace-nowrap" onClick={setClientPin}>{t('admin.setPin')}</Button>
             </div>
             {shown && (
               <p className="rounded-lg bg-lime/10 border border-lime/30 p-3 text-[13px] font-semibold text-limetext">
@@ -611,12 +751,24 @@ function ClientDetail({ client, onBack, onUpdate }) {
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="s" onClick={() => { const tok = liveAdminToken(); if (!tok) { pushToast('Login-as-client needs the service-role key in Supabase Vault.'); return } rpc.adminLoginAsClient({ p_token: tok, p_business_id: client.id }).then((r) => { if (r?.url) window.open(r.url, '_blank'); else pushToast('Login-as-client needs the service-role key in Supabase Vault.') }).catch(() => pushToast('Login-as-client needs the service-role key in Supabase Vault.')) }}>{t('admin.loginAsClient')}</Button>
+              <Button variant="secondary" size="s" onClick={() => { const tok = liveAdminToken(); if (!tok) { pushToast('Login-as-client needs the service-role key in Supabase Vault.'); return } rpc.adminLoginAsClient({ p_token: tok, p_business_id: client.id }).then((r) => { const link = r?.action_link || r?.url; if (link) window.open(link, '_blank'); else pushToast('Login-as-client needs the service-role key in Supabase Vault.') }).catch(() => pushToast('Login-as-client needs the service-role key in Supabase Vault.')) }}>{t('admin.loginAsClient')}</Button>
               <Button variant="secondary" size="s" loading={resetBusy} onClick={sendReset}>{t('admin.sendReset')}</Button>
             </div>
           </div>
           <h3 className="mt-5 font-semibold">{t('admin.activity')}</h3>
-          <p className="mt-1 text-[13px] text-ink2">Recent admin actions for this client appear here.</p>
+          {detailError && <p className="mt-1 text-[13px] text-ink2">{detailError}</p>}
+          {clientActivity.length === 0 && !detailError && <p className="mt-1 text-[13px] text-ink2">{t('admin.noActivityForClient')}</p>}
+          {clientActivity.length > 0 && (
+            <div className="mt-2 space-y-2">
+              {clientActivity.slice(0, 8).map((a, i) => (
+                <div key={`${a.created_at}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg bg-elevated px-3 py-2 text-[13px]">
+                  <span className="rounded-full bg-card px-2 py-0.5 text-[12px] font-semibold">{a.action}</span>
+                  <span className="text-ink2">{a.detail && typeof a.detail === 'object' ? JSON.stringify(a.detail) : (a.detail || '')}</span>
+                  <span className="ml-auto text-[12px] text-ink2">{formatDate(a.created_at)}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <ConfirmModal open={confirm === 'freeze'} onClose={() => setConfirm(null)} onConfirm={() => setAccess('frozen')}
@@ -695,17 +847,19 @@ function AdminActivity({ activity, clients }) {
   )
 }
 
-function AdminSettings({ onLogout }) {
+function AdminSettings({ onLogout, authConfigured }) {
+  let username = 'admin'
+  try { username = sessionStorage.getItem('zyam_admin_username') || 'admin' } catch { /* ignore */ }
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="rounded-2xl border border-line bg-card p-5">
         <h3 className="font-semibold">{t('admin.adminAccount')}</h3>
-        <p className="mt-2 text-[14px] text-ink2">Username: <b className="text-ink">admin</b> · Role: {t('admin.roleMaster')} · Token-based session</p>
+        <p className="mt-2 text-[14px] text-ink2">Username: <b className="text-ink">{username}</b> · Role: {t('admin.roleMaster')} · Token-based session</p>
         <Button variant="secondary" className="mt-4" onClick={onLogout}>{t('common.logout')}</Button>
       </div>
       <div className="rounded-2xl border border-line bg-card p-5">
         <h3 className="font-semibold">{t('admin.serviceKey')}</h3>
-        <p className="mt-2 text-[14px] text-ink2">{t('admin.serviceKeyMissing')}</p>
+        <p className="mt-2 text-[14px] text-ink2">{authConfigured === true ? t('admin.serviceKeyConfigured') : authConfigured === false ? t('admin.serviceKeyMissing') : t('admin.serviceKeyUnknown')}</p>
         <p className="mt-3 rounded-lg bg-elevated p-3 text-[13px] text-ink2">{t('admin.securityNote')}</p>
         <p className="mt-3 rounded-lg bg-elevated p-3 text-[13px] text-ink2">{t('admin.presenceNote')}</p>
       </div>

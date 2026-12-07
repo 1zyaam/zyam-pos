@@ -4,6 +4,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { t, formatMoney, formatDate } from '../../lib/i18n/index.js'
 import { getDashboardData, getPinSession, isDemo } from '../../lib/data.js'
+// COA-MANUAL: today's manual-expenses total for the dashboard card.
+import { listExpenses } from '../../lib/coa.js'
+import { localToday } from '../../lib/dates.js'
 import { rpc } from '../../lib/rpc.js'
 import { StatCard } from '../../components/Card.jsx'
 import { AreaChart, DonutChart, Sparkline } from '../../components/charts.jsx'
@@ -21,8 +24,23 @@ export default function Dashboard({ business, businesses, loading }) {
   const [error, setError] = useState('')
   const [range, setRange] = useState('7')
   const [pinOpen, setPinOpen] = useState(false)
+  const [expensesToday, setExpensesToday] = useState(null)
   const pinSession = getPinSession()
   const school = isSchoolMode(business?.mode)
+
+  // COA-MANUAL: today's manual expenses (journal-derived, matches P&L).
+  useEffect(() => {
+    if (!business) return undefined
+    let alive = true
+    listExpenses(business.id)
+      .then((d) => {
+        if (!alive) return
+        const today = localToday()
+        setExpensesToday(d.items.filter((i) => i.date === today).reduce((s, i) => s + i.amount, 0))
+      })
+      .catch(() => { if (alive) setExpensesToday(0) })
+    return () => { alive = false }
+  }, [business])
 
   useEffect(() => {
     if (!business) return undefined
@@ -87,6 +105,34 @@ export default function Dashboard({ business, businesses, loading }) {
       />
       <h2 className="mb-4 text-2xl font-bold sm:text-[32px]">{t('dashboard.greeting', { name: business.name })}</h2>
 
+      {/* Restaurant flow — Counter → Kitchen → Rider → Owner, live counts.
+         The ad's connected-steps presentation: one system, not isolated
+         features. Restaurant modes only. */}
+      {['restaurant', 'cafe', 'fast_food'].includes(business?.mode ?? 'restaurant') && data?.flow && (
+        <div className="mb-4">
+          <h3 className="mb-2 text-[20px] font-semibold">{t('dashboard.flowTitle')}</h3>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {[
+              { id: 'counter', icon: Icon.receipt, count: data.flow.counter, href: '#/pos/billing' },
+              { id: 'kitchen', icon: Icon.kitchen, count: data.flow.kitchen, href: '#/pos/kot' },
+              { id: 'rider', icon: Icon.bike, count: data.flow.rider, href: '#/pos/orders?tab=delivery' },
+              { id: 'owner', icon: Icon.chart, count: data.flow.owner, href: '#/pos/reports' },
+            ].map((s, i) => (
+              <a key={s.id} href={s.href} className="pressable group relative rounded-2xl border border-line bg-card p-4 hover:border-lime/60">
+                <span className="flex items-center gap-3">
+                  <span className="group-icon flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-lime/15 text-lime"><s.icon size={20} /></span>
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-semibold">{t(`dashboard.flow${s.id[0].toUpperCase()}${s.id.slice(1)}`)}</span>
+                    <span className="tabular block text-[13px] text-ink2">{s.count} · {t(`dashboard.flow${s.id[0].toUpperCase()}${s.id.slice(1)}Sub`)}</span>
+                  </span>
+                </span>
+                {i < 3 && <Icon.arrowRight size={16} className="absolute -right-2.5 top-1/2 hidden -translate-y-1/2 text-lime lg:block" />}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Daily Pulse — 4 KPI cards, hero lime first */}
       <div className="stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard hero label={t('dashboard.todaySales')} icon={<Icon.wallet size={18} />}
@@ -100,6 +146,11 @@ export default function Dashboard({ business, businesses, loading }) {
         <StatCard label={t('dashboard.lowStock')} icon={<Icon.alert size={18} />}
           value={data ? (lowItems?.length || 0) : 0}
           note={data ? (lowItems?.length ? lowItems.slice(0, 5).map((p) => p.name).join(', ') : t('dashboard.noLowStock')) : '…'} />
+        {/* COA-MANUAL: today's manual expenses — icon card, links to Expenses. */}
+        <a href="#/pos/expenses" className="pressable block rounded-2xl hover:-translate-y-0.5" aria-label={t('expenses.title')}>
+          <StatCard label={t('expenses.todayTotal')} icon={<Icon.wallet size={18} />}
+            value={expensesToday ?? 0} money note={t('expenses.viewExpenses')} />
+        </a>
       </div>
 
       {/* Charts row */}
@@ -161,6 +212,25 @@ export default function Dashboard({ business, businesses, loading }) {
           )}
         </div>
         <div>
+          {['restaurant', 'cafe', 'fast_food'].includes(business?.mode ?? 'restaurant') && (
+            <div className="mb-4 rounded-2xl border border-line bg-card p-4">
+              <h4 className="font-semibold">{t('dashboard.topDishes')}</h4>
+              {(data?.topDishes || []).length === 0 ? (
+                <p className="mt-2 text-[13px] text-ink2">{t('dashboard.noSalesToday')}</p>
+              ) : (
+                <ol className="mt-2 space-y-2">
+                  {data.topDishes.map((d, i) => (
+                    <li key={d.name} className="flex items-center gap-3 text-[14px]">
+                      <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-lime/15 text-[12px] font-bold text-lime">{i + 1}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{d.name}</span>
+                      <span className="tabular shrink-0 text-ink2">{d.qty} ×</span>
+                      <span className="tabular w-20 shrink-0 text-right font-bold">{formatMoney(d.revenue)}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
           <h3 className="mb-2 text-[20px] font-semibold">{t('dashboard.exceptions')}</h3>
           <div className="space-y-2">
             {(lowItems || []).slice(0, 5).map((p) => (

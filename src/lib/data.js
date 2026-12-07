@@ -55,6 +55,14 @@ export async function getDashboardData(businessId) {
       salesByDay: last7DaysSales(s.orders),
       ordersByStatus: statusDonut(s.orders),
       paymentSplit: paymentSplit(paidToday),
+      // Restaurant flow (Counter → Kitchen → Rider → Owner) + top dishes.
+      topDishes: topDishes([...paidToday, ...openToday]),
+      flow: {
+        counter: openToday.length,
+        kitchen: (s.kot || []).filter((k) => ['new', 'preparing', 'ready'].includes(k.status)).length,
+        rider: s.orders.filter((o) => o.type === 'delivery' && o.status === 'open' && String(o.created_at).slice(0, 10) === today).length,
+        owner: paidToday.length,
+      },
     }
   }
   if (!BACKEND_CONFIGURED) throw new Error('backend_not_configured')
@@ -70,6 +78,8 @@ export async function getDashboardData(businessId) {
   const low = (products || []).filter((p) => p.stock <= p.low_stock_at)
   const sales = paidToday.reduce((a, o) => a + (o.total || 0), 0)
   const { data: recent } = await supabase.from('orders').select('*, order_items(*)').eq('business_id', businessId).order('created_at', { ascending: false }).limit(6)
+  // Kitchen tickets still on the board (new / preparing / ready).
+  const { data: kotActive } = await supabase.from('kot_tickets').select('id, status, orders!inner(business_id)').eq('orders.business_id', businessId).in('status', ['new', 'preparing', 'ready'])
   return {
     todaySales: sales, ordersToday: paidToday.length, openOrders: openToday.length,
     lowStock: low, avgBill: paidToday.length ? Math.round(sales / paidToday.length) : 0,
@@ -77,7 +87,32 @@ export async function getDashboardData(businessId) {
     salesByDay: last7DaysSales(orders || []),
     ordersByStatus: statusDonut(orders || []),
     paymentSplit: paymentSplit(paidToday),
+    topDishes: topDishes([...paidToday, ...openToday]),
+    flow: {
+      counter: openToday.length,
+      kitchen: (kotActive || []).length,
+      rider: openToday.filter((o) => o.type === 'delivery').length,
+      owner: paidToday.length,
+    },
   }
+}
+
+// Top dishes today: items aggregated by name across today's orders
+// (voided excluded), most-sold first. No invented numbers — empty when
+// there are no sales yet.
+function topDishes(orders) {
+  const by = new Map()
+  for (const o of orders) {
+    if (o.status === 'voided') continue
+    for (const l of (o.items || o.order_items || [])) {
+      const name = l.name || l.product_name || '—'
+      const ex = by.get(name) || { name, qty: 0, revenue: 0 }
+      ex.qty += l.qty || 0
+      ex.revenue += (l.line_total ?? (l.price || 0) * (l.qty || 0))
+      by.set(name, ex)
+    }
+  }
+  return [...by.values()].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue).slice(0, 5)
 }
 
 function last7DaysSales(orders) {
@@ -151,9 +186,9 @@ export async function placeOrder(businessId, payload) {
   // Client-side guard (server re-validates): quantities must be >= 1, ever.
   if (payload.items.some((it) => !Number.isInteger(it.qty) || it.qty < 1)) throw new Error('invalid_qty')
   if (isDemo()) return demoStore.placeOrder(payload)
-  // Server contract (013_delivery_boy.sql): place_order(p_business_id, p_branch_id,
+  // Server contract (017_delivery_address_place_order.sql): place_order(p_business_id, p_branch_id,
   // p_type, p_table_id, p_items, p_payments, p_waiter, p_customer_id, p_pay_full,
-  // p_delivery_boy). Checkout always pays in full, so p_pay_full=true and the
+  // p_delivery_boy, p_delivery_address). Checkout always pays in full, so p_pay_full=true and the
   // server charges ITS total from p_payments->0.method — client totals are never trusted.
   return rpc.placeOrder({
     p_business_id: businessId,
@@ -164,12 +199,18 @@ export async function placeOrder(businessId, payload) {
     p_waiter: payload.waiter || null,
     p_customer_id: payload.customerId || null, p_pay_full: true,
     p_delivery_boy: payload.rider || null,
+    p_delivery_address: payload.address || null,
   })
 }
 export async function voidOrder(businessId, orderId) {
   if (isDemo()) {
     const s = demo(); const o = s.orders.find((x) => x.id === orderId)
-    if (o) { o.status = 'voided'; o.items.forEach((l) => { const p = s.products.find((x) => x.id === l.product_id); if (p) p.stock += l.qty }) }
+    if (o) {
+      o.status = 'voided'; o.items.forEach((l) => { const p = s.products.find((x) => x.id === l.product_id); if (p) p.stock += l.qty })
+      // A voided order's kitchen tickets leave the board too (the KOT page
+      // only shows new/preparing/ready/served, so 'voided' hides them).
+      ;(s.kot || []).forEach((k) => { if (k.order_id === orderId) k.status = 'voided' })
+    }
     demoStore.save(s); return o
   }
   return rpc.voidOrder({ p_order_id: orderId })
@@ -185,7 +226,93 @@ export async function recordPayment(businessId, orderId, amount, method, custome
   return rpc.recordPayment({ p_order_id: orderId, p_amount: amount, p_method: method, p_customer_id: customerId || null })
 }
 
-// --- Tables / KOT -------------------------------------------------------------
+// --- Table merge / split (restaurant) ---------------------------------------
+// An OPEN (unpaid) dine-in order: the customer pays at checkout, so the
+// merged/split bill stays open on its table. Demo: demoStore.placeOrder
+// re-prices from products (deal + 5% GST) and marks 'paid' — the demo's
+// standing quirk, same as any demo order. A real KOT ticket is fired by
+// place_order on the server; in demo one is appended here, mirroring
+// Billing's Send to Kitchen ticket shape.
+export async function placeOpenOrder(businessId, { items, tableId, waiter, customerId }) {
+  if (isDemo()) {
+    const order = demoStore.placeOrder({ items, type: 'dinein', tableId, waiter, customerId, method: 'cash' })
+    const s = demoStore.get()
+    if (!Array.isArray(s.kot)) s.kot = []
+    s.kot.unshift({
+      id: `k${Date.now()}`, order_id: order.id, order_no: order.order_no,
+      type: 'dinein', waiter_name: waiter || '', status: 'new',
+      fired_at: new Date().toISOString(),
+      items: items.map((it) => ({ product_id: it.product_id, name: it.name, qty: it.qty })),
+      table_id: tableId || null,
+    })
+    demoStore.save(s)
+    return order
+  }
+  const res = await rpc.placeOrder({
+    p_business_id: businessId, p_branch_id: null,
+    p_items: items.map((it) => ({ product_id: it.product_id, qty: it.qty, size: it.size || 'Regular' })),
+    p_type: 'dinein', p_table_id: tableId || null, p_payments: [],
+    p_waiter: waiter || null, p_customer_id: customerId || null,
+    p_pay_full: false, p_delivery_boy: null,
+  })
+  return { id: res.order_id, order_no: res.order_no, total: res.total }
+}
+
+const orderItemsFor = (o) => (o.items || o.order_items || []).map((l) => ({
+  product_id: l.product_id, name: l.name || l.product_name, qty: l.qty, size: l.size || 'Regular',
+}))
+const combineItems = (orders) => {
+  const byId = new Map()
+  for (const o of orders) for (const l of orderItemsFor(o)) {
+    const key = `${l.product_id}__${l.size || 'Regular'}`
+    const ex = byId.get(key)
+    if (ex) ex.qty += l.qty
+    else byId.set(key, { ...l })
+  }
+  return [...byId.values()]
+}
+
+// Merge: the source orders are voided FIRST (stock comes back), then one
+// combined open order is placed on the target table. If placing fails, the
+// sources are re-placed on their own tables (best effort) and the error is
+// thrown so the UI can say so — a bill is never silently lost.
+export async function mergeTableOrders(businessId, { sourceOrders, targetTableId }) {
+  const items = combineItems(sourceOrders)
+  const waiter = sourceOrders.find((o) => o.table_id === targetTableId)?.waiter_name
+    || sourceOrders[0]?.waiter_name || ''
+  for (const o of sourceOrders) await voidOrder(businessId, o.id)
+  try {
+    return await placeOpenOrder(businessId, { items, tableId: targetTableId, waiter })
+  } catch (e) {
+    for (const o of sourceOrders) {
+      try { await placeOpenOrder(businessId, { items: orderItemsFor(o), tableId: o.table_id, waiter: o.waiter_name || '' }) } catch { /* best effort restore */ }
+    }
+    throw e
+  }
+}
+
+// Split: move `moved` lines (each { product_id, qty, size }) to a free
+// table; the remainder stays on the source table as a fresh open order.
+// Moving EVERYTHING is a table move (no remainder order is placed).
+export async function splitTableOrder(businessId, { sourceOrder, moved, targetTableId }) {
+  const all = orderItemsFor(sourceOrder)
+  const movedItems = moved.filter((m) => m.qty > 0)
+  const remainder = all.map((l) => {
+    const m = movedItems.find((x) => x.product_id === l.product_id && (x.size || 'Regular') === (l.size || 'Regular'))
+    return m ? { ...l, qty: l.qty - m.qty } : l
+  }).filter((l) => l.qty > 0)
+  await voidOrder(businessId, sourceOrder.id)
+  try {
+    const placed = await placeOpenOrder(businessId, { items: movedItems, tableId: targetTableId, waiter: sourceOrder.waiter_name || '' })
+    if (remainder.length) {
+      await placeOpenOrder(businessId, { items: remainder, tableId: sourceOrder.table_id, waiter: sourceOrder.waiter_name || '' })
+    }
+    return placed
+  } catch (e) {
+    try { await placeOpenOrder(businessId, { items: all, tableId: sourceOrder.table_id, waiter: sourceOrder.waiter_name || '' }) } catch { /* best effort restore */ }
+    throw e
+  }
+}
 export async function listTables(businessId) {
   if (isDemo()) return demo().tables
   const { data, error } = await supabase.from('pos_tables').select('*').eq('business_id', businessId).order('label')
@@ -372,7 +499,7 @@ export const COA_SEED = [
   ['5290', 'Bank Charges', 'expense'], ['5300', 'Miscellaneous Expenses', 'expense'],
   ['5310', 'Travelling', 'expense'], ['5320', 'Entertainment', 'expense'],
   ['5330', 'Insurance', 'expense'], ['5340', 'Depreciation', 'expense'],
-].map(([code, name, type]) => ({ code, name, type, is_active: true }))
+].map(([code, name, type]) => ({ code, name, type, is_system: true, is_active: true }))
 
 export async function listAccounts(businessId) {
   if (isDemo()) {

@@ -38,7 +38,6 @@ export default function AdminReports() {
     const [f, tt] = periodRange(p)
     setFrom(f); setTo(tt)
   }
-  const show = () => pushToast(t('phx.money.show'))
 
   const orders = useMemo(() => store.orders.filter((o) => inRange(o.date, from, to)), [store, from, to])
   const activity = useMemo(() => store.activityLog.filter((a) => inRange(a.date, from, to)), [store, from, to])
@@ -219,7 +218,6 @@ export default function AdminReports() {
         </div>
         <Field label={t('phx.money.from')}><TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field label={t('phx.money.to')}><TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-        <Button variant="secondary" icon={<Icon.eye size={16} />} onClick={show}>{t('phx.money.show')}</Button>
       </div>
       <PhxKpiRow stats={[
         { label: t('phx.adminReports.totalSales'), value: totals.sales, money: true, sub: t('phx.adminReports.billsCount', { n: totals.bills }), icon: <Icon.wallet size={18} /> },

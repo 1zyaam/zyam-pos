@@ -31,9 +31,24 @@ const Deals = lazy(() => import('./pages/pos/Deals.jsx'))
 const Reports = lazy(() => import('./pages/pos/Reports.jsx'))
 const Accounts = lazy(() => import('./pages/pos/Accounts.jsx'))
 const Settings = lazy(() => import('./pages/pos/Settings.jsx'))
+// COA-MANUAL: manual Chart of Accounts + manual Expenses (2026-12-07).
+const Expenses = lazy(() => import('./pages/pos/Expenses.jsx'))
+const ChartOfAccounts = lazy(() => import('./pages/pos/ChartOfAccounts.jsx'))
 const Students = lazy(() => import('./pages/school/Students.jsx'))
 const Fees = lazy(() => import('./pages/school/Fees.jsx'))
 const Teachers = lazy(() => import('./pages/school/Teachers.jsx'))
+// ZYAM POS v4 — 19-mode business hubs (lazy, one chunk per hub).
+const Perfume = lazy(() => import('./pages/modes/Perfume.jsx'))
+const QuickSale = lazy(() => import('./pages/modes/QuickSale.jsx'))
+const Hotel = lazy(() => import('./pages/modes/Hotel.jsx'))
+const Gym = lazy(() => import('./pages/modes/Gym.jsx'))
+const Clinic = lazy(() => import('./pages/modes/Clinic.jsx'))
+const Laboratory = lazy(() => import('./pages/modes/Laboratory.jsx'))
+const Distributor = lazy(() => import('./pages/modes/Distributor.jsx'))
+const AutoMoto = lazy(() => import('./pages/modes/AutoMoto.jsx'))
+const SmallBusiness = lazy(() => import('./pages/modes/SmallBusiness.jsx'))
+const Academy = lazy(() => import('./pages/modes/Academy.jsx'))
+const RestaurantTwo = lazy(() => import('./pages/modes/RestaurantTwo.jsx'))
 const Admin = lazy(() => import('./pages/admin/Admin.jsx'))
 // ZYAM POS v4 — Phoenix-parity pages (lazy; stubs until feature builders land).
 const PhxToday = lazy(() => import('./pages/phoenix/Today.jsx'))
@@ -163,7 +178,7 @@ export default function App() {
     if (path === '/pos/billing') return <Billing business={business} tableId={query.get('table')} />
     if (path === '/pos/tables') return <Tables business={business} />
     if (path === '/pos/kot') return <Kot business={business} />
-    if (path === '/pos/orders') return <Orders business={business} />
+    if (path === '/pos/orders') return <Orders business={business} initialTab={query.get('tab')} />
     if (path === '/pos/inventory') return <Inventory business={business} />
     if (path === '/pos/customers') return <Customers business={business} />
     if (path === '/pos/staff') return <Staff business={business} />
@@ -171,9 +186,24 @@ export default function App() {
     if (path === '/pos/reports') return <Reports business={business} />
     if (path === '/pos/accounts') return <Accounts business={business} />
     if (path === '/pos/settings') return <Settings business={business} />
+    // COA-MANUAL: manual expenses + chart of accounts.
+    if (path === '/pos/expenses') return <Expenses business={business} />
+    if (path === '/pos/settings/chart-of-accounts') return <ChartOfAccounts business={business} />
     if (path === '/pos/students') return <Students business={business} />
     if (path === '/pos/fees') return <Fees business={business} />
     if (path === '/pos/teachers') return <Teachers business={business} />
+    // ZYAM POS v4 — 19-mode business hubs.
+    if (path === '/pos/mode/perfume') return <Perfume />
+    if (path === '/pos/mode/quick_sale') return <QuickSale />
+    if (path === '/pos/mode/hotel') return <Hotel />
+    if (path === '/pos/mode/gym') return <Gym />
+    if (path === '/pos/mode/clinic') return <Clinic business={business} />
+    if (path === '/pos/mode/laboratory') return <Laboratory />
+    if (path === '/pos/mode/distributor') return <Distributor />
+    if (path === '/pos/mode/auto_moto') return <AutoMoto />
+    if (path === '/pos/mode/small_business') return <SmallBusiness />
+    if (path === '/pos/academy') return <Academy />
+    if (path === '/pos/rest2') return <RestaurantTwo />
     // ZYAM POS v4 — Phoenix-parity routes (Studio shell).
     if (path === '/pos/phx/today') return <PhxToday />
     if (path === '/pos/phx/orders') return <PhxOrdersKanban />

@@ -37,6 +37,9 @@ export function Receipt({ order, business, onNewOrder, onVoid, onPrint }) {
           <span>{branding.invoice_prefix || 'INV-'}{order.order_no}</span>
           <span>{formatDate(order.created_at)} {formatTime(order.created_at)}</span>
         </div>
+        {order.delivery_address && (
+          <div className="mt-1 text-[12px]"><span className="font-bold">{t('orders.deliveryAddress')}: </span>{order.delivery_address}{order.rider_name ? ` · ${order.rider_name}` : ''}</div>
+        )}
         {order.status === 'voided' && <div className="mt-1 text-center text-[13px] font-bold text-[#DC2626]">— VOIDED —</div>}
         <div className="my-3 border-t border-dashed border-[#999]" />
         {lines.map((l, i) => (

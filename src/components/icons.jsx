@@ -54,5 +54,50 @@ export const Icon = {
   filter: (p) => <P {...p}><path d="M3 5h18l-7 8v5l-4 2v-7z" /></P>,
   trending: (p) => <P {...p}><path d="m3 17 6-6 4 4 8-8" /><path d="M15 7h6v6" /></P>,
   package: (p) => <P {...p}><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="M3.5 8.5 12 13l8.5-4.5M12 13v8" /></P>,
+  // --- Food icons (restaurant menu tiles, counter grid) ------------------
+  bowl: (p) => <P {...p}><path d="M4 12h16a8 8 0 0 1-16 0z" /><path d="M9 5.5c0-1.6 1.8-1.6 1.8-3.2M14.5 5.5c0-1.6 1.8-1.6 1.8-3.2" /><path d="M9 20h6" /></P>,
+  cup: (p) => <P {...p}><path d="M5 9h11v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" /><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16" /><path d="M8 6c0-1.2 1.2-1.2 1.2-2.4M12 6c0-1.2 1.2-1.2 1.2-2.4" /></P>,
+  dessert: (p) => <P {...p}><path d="M4 20h16M5 20v-6.5L12 8l7 5.5V20" /><circle cx="12" cy="5.5" r="1.3" /><path d="M9 16.5h6" /></P>,
+  bread: (p) => <P {...p}><ellipse cx="12" cy="13.5" rx="8.5" ry="5.5" /><path d="M8 11.5l1.8 4M12 11l1.8 4M16 11.5l1.8 4" /></P>,
+  kebab: (p) => <P {...p}><path d="M4 20 20 4" /><circle cx="9" cy="15" r="2.1" /><circle cx="13" cy="11" r="2.1" /><circle cx="17" cy="7" r="2.1" /></P>,
+  fries: (p) => <P {...p}><path d="M7 10.5h10l-1.2 9.5a1 1 0 0 1-1 .9H9.2a1 1 0 0 1-1-.9z" /><path d="M9.5 10.5V5M12.5 10.5V3.5M15.5 10.5V5" /></P>,
+  bottle: (p) => <P {...p}><path d="M10 2.5h4M10.5 2.5V6L8.5 9.5V20a1.5 1.5 0 0 0 1.5 1.5h4A1.5 1.5 0 0 0 15.5 20V9.5L13.5 6V2.5" /><path d="M8.5 13.5h7" /></P>,
+  merge: (p) => <P {...p}><path d="M7 4v4a3 3 0 0 0 3 3h6" /><path d="m13 8 3 3-3 3" /><path d="M17 4v4a3 3 0 0 1-3 3" /></P>,
+  split: (p) => <P {...p}><path d="M12 3v4" /><path d="M12 7H8a3 3 0 0 0-3 3v1" /><path d="m6 9-2.5 2.5L6 14" /><path d="M12 7h4a3 3 0 0 1 3 3v1" /><path d="m18 9 2.5 2.5L18 14" /></P>,
+  bike: (p) => <P {...p}><circle cx="6" cy="17" r="3.5" /><circle cx="18" cy="17" r="3.5" /><path d="M6 17l3.5-7H14l4 7M9.5 10 8 6h2.5M14 10l-1.5-4H15" /></P>,
+  calendar: (p) => <P {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></P>,
+  flask: (p) => <P {...p}><path d="M9 3h6M10 3v5.5L4.5 18a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 8.5V3" /><path d="M7.5 14h9" /></P>,
+  car: (p) => <P {...p}><path d="M5 11 6.5 6h11L19 11M5 11h14a2 2 0 0 1 2 2v4h-2.5M5 11a2 2 0 0 0-2 2v4h2.5" /><circle cx="7.5" cy="17.5" r="1.8" /><circle cx="16.5" cy="17.5" r="1.8" /><path d="M9.3 17.5h5.4" /></P>,
+  truck: (p) => <P {...p}><path d="M2 7h12v10H2zM14 10h4l3 3v4h-7" /><circle cx="6.5" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></P>,
+  phone: (p) => <P {...p}><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z" /></P>,
+  navigate: (p) => <P {...p}><path d="m3 11 19-9-9 19-2-8z" /><path d="M21 2 11 13" /></P>,
 }
 export default Icon
+
+/** Food icon for a menu product: keyword match on the name first, then the
+ * category. Returns one of the Icon components above (never an emoji). */
+export function foodIconFor(p) {
+  const name = String(p?.name || '').toLowerCase()
+  const cat = String(p?.category || '').toLowerCase()
+  if (/chai|doodh|patti|tea|coffee|lassi|margarita|juice|shake|falooda|milk/.test(name)) return Icon.cup
+  if (/cold drink|coke|pepsi|sprite|dew|fanta|water|soda|bottle|345ml|1\.5l/.test(name)) return Icon.bottle
+  if (/zarda|gulab|jamun|kheer|rasmalai|cake|falooda|barfi|halwa|dessert|sweet|ice ?cream|brownie|cupcake/.test(name)) return Icon.dessert
+  if (/naan|roti|paratha|chapati|bread|kulcha/.test(name)) return Icon.bread
+  if (/kabab|kebab|tikka|seekh|shami|boti|malai/.test(name)) return Icon.kebab
+  if (/fries|chips|nugget|wings|finger/.test(name)) return Icon.fries
+  if (/biryani|karahi|rice|daal|dal|curry|haleem|nihari|handi|soup|salad|raita|chicken|beef|mutton|fish|prawn/.test(name)) return Icon.bowl
+  if (cat.includes('beverage') || cat.includes('drink')) return Icon.cup
+  if (cat.includes('dessert') || cat.includes('cake')) return Icon.dessert
+  if (cat.includes('main')) return Icon.bowl
+  return Icon.package
+}
+
+/** Category tint for a food tile chip — reuses the cat tokens (midnight +
+ * lime palette; the category colours are the existing blue/green/amber). */
+export function foodTintFor(p) {
+  const cat = String(p?.category || '').toLowerCase()
+  if (cat.includes('beverage') || cat.includes('drink')) return 'bg-catbev/15 text-catbev'
+  if (cat.includes('dessert') || cat.includes('cake')) return 'bg-catdes/15 text-catdes'
+  if (cat.includes('main')) return 'bg-catmain/15 text-catmain'
+  return 'bg-lime/15 text-lime'
+}

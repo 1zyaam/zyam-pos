@@ -11,6 +11,7 @@ import { Modal, Field, TextInput } from '../../components/Modal.jsx'
 import { Table, StatusPill } from '../../components/Table.jsx'
 import { CountUp, pushToast } from '../../components/feedback.jsx'
 import { PhxPageHead, PhxKpiRow, PhxEmpty, PhxCard } from '../../components/phx.jsx'
+import { PHX_TODAY } from './adminMoneyShared.jsx'
 
 export default function Riders() {
   const { list, add, update } = usePhxStore()
@@ -25,7 +26,7 @@ export default function Riders() {
   const cashWith = riders.reduce((s, r) => s + (r.cashWith || 0), 0)
   const deliveredToday = riders.reduce((s, r) => s + (r.deliveredToday || 0), 0)
   const returnedToday = riders.reduce((s, r) => s + (r.returnedToday || 0), 0)
-  const deliveryOrdersToday = orders.filter((o) => o.date === '2026-12-03' && o.channel === 'delivery')
+  const deliveryOrdersToday = orders.filter((o) => o.date === PHX_TODAY && o.channel === 'delivery')
   const deliverySalesToday = deliveryOrdersToday.reduce((s, o) => s + o.total, 0)
   const deliveryChargesToday = deliveredToday * (settings.deliveryCharge || 0)
 
@@ -62,12 +63,12 @@ export default function Riders() {
     if (!handbackRider) return
     const amount = Math.max(0, Number(handbackAmount) || 0)
     if (amount <= 0) return
-    const entry = { id: `hb_${Date.now().toString(36)}`, amount, date: '2026-12-03' }
+    const entry = { id: `hb_${Date.now().toString(36)}`, amount, date: PHX_TODAY }
     update('riders', handbackRider.id, {
       cashWith: Math.max(0, (handbackRider.cashWith || 0) - amount),
       handbacks: [...(handbackRider.handbacks || []), entry],
     })
-    add('activityLog', { type: 'rider-cash', staff: handbackRider.name, staffId: null, amount, note: `Rider cash handed back — ${handbackRider.name}`, date: '2026-12-03', time: '12:00', flagged: false })
+    add('activityLog', { type: 'rider-cash', staff: handbackRider.name, staffId: null, amount, note: `Rider cash handed back — ${handbackRider.name}`, date: PHX_TODAY, time: '12:00', flagged: false })
     pushToast(t('phx.riders.handbackRecorded'), { success: true })
     setHandbackRider(null)
   }
