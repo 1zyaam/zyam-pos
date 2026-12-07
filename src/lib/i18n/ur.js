@@ -317,7 +317,7 @@ export const ur = {
     returnOrder: 'واپسی', recentOrders: 'حالیہ آرڈرز', settleBalance: 'بقایا طے کریں',
     voidOrder: 'آرڈر منسوخ کریں', voidConfirm: 'یہ آرڈر منسوخ کریں؟ اسٹاک بحال ہو جائے گا اور میز خالی ہو جائے گی۔',
     receipt: 'رسید', newOrderBtn: 'نیا آرڈر', outOfStock: 'اسٹاک ختم', onlyLeft: 'صرف {n} باقی',
-    estimateNote: 'تخمینہ — سرور کی کل رقم حتمی ہے', insufficientStock: 'اس آئٹم کا کافی اسٹاک نہیں ہے۔',
+    estimateNote: 'رعایت شامل ہے — کل رقم رسید جیسی ہے', insufficientStock: 'اس آئٹم کا کافی اسٹاک نہیں ہے۔',
     accessDenied: 'اس کاروبار کی رسائی بند ہے۔', timeoutRetry: 'وقت ختم ہو گیا — دوبارہ کوشش سے پہلے آرڈرز کی فہرست دیکھیں۔',
     pinBlocked: 'پن لاگ ان سے بلنگ نہیں ہو سکتی۔ فروخت کے لیے ای میل سے لاگ ان کریں۔',
     pinReadOnly: 'پن لاگ ان — صرف دیکھنے کی سہولت۔ فروخت کے لیے ای میل سے لاگ ان کریں۔',

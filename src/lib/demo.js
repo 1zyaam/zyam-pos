@@ -3,6 +3,7 @@
 // Demo is a data-layer swap behind the same pages — never a second UI.
 // Demo data is strictly separated from real data (S8).
 import { localToday, addDays } from './dates.js'
+import { bestDeal, calcTotals } from './deals.js'
 
 const STORE_KEY = 'zyam-demo-store-v2'
 
@@ -457,8 +458,12 @@ export const demoStore = {
     save(s)
     return item
   },
-  // Local place_order mirror: re-prices from products, applies best single deal, GST 5%.
-  placeOrder({ items, type, tableId, waiter, rider, address, customerId, method }) {
+  // Local place_order mirror: re-prices from products, applies the best
+  // deal and GST with the SAME math as the server (lib/deals.js mirrors
+  // fn_best_deal + place_order), so the demo receipt total always equals
+  // the till's charged total. Subtotal stays pre-discount like the server
+  // (it used to be mutated to post-discount here).
+  placeOrder({ items, type, tableId, waiter, rider, address, customerId, method, gstRate }) {
     const s = load()
     const lines = items.map((it) => {
       const p = s.products.find((x) => x.id === it.product_id)
@@ -466,14 +471,9 @@ export const demoStore = {
       if (p.track_stock !== false && p.stock < it.qty) throw new Error('insufficient_stock')
       return { product_id: p.id, name: p.name, qty: it.qty, price: p.price, cost: p.cost, line_total: p.price * it.qty }
     })
-    let subtotal = lines.reduce((a, l) => a + l.line_total, 0)
-    // Best single deal: 10% off beats combo here when it saves more.
-    let discount = 0
-    const pct = s.deals.find((d) => d.active && d.kind === 'percent')
-    if (pct) discount = Math.round(subtotal * (pct.value / 100))
-    subtotal -= discount
-    const tax = Math.round(subtotal * 0.05)
-    const total = subtotal + tax
+    const subtotal = lines.reduce((a, l) => a + l.line_total, 0)
+    const { discount } = bestDeal(s.deals, items, (id) => s.products.find((x) => x.id === id)?.price ?? 0)
+    const { tax, total } = calcTotals(subtotal, discount, gstRate ?? 0.05)
     const customer = customerId ? s.customers.find((c) => c.id === customerId) : null
     const order = {
       id: `o${s.nextOrderNo}`, order_no: s.nextOrderNo, type, status: 'paid',

@@ -101,7 +101,9 @@ create table public.businesses (
   mode text not null check (mode in (
     'restaurant','cafe','fast_food','retail','pharmacy','grocery','bakery',
     'electronics','mobile_shop','clothing','shoes','cosmetics','hardware',
-    'bookshop','school','academy','salon','laundry','services'
+    'bookshop','school','academy','salon','laundry','services',
+    'perfume','quick_sale','hotel','gym','clinic','laboratory',
+    'distributor','auto_moto','small_business'
   )),
   restaurant_system text check (restaurant_system in ('one','two')),
   phone text,
@@ -149,7 +151,9 @@ returns text[] language sql stable as $$
   select array[
     'restaurant','cafe','fast_food','retail','pharmacy','grocery','bakery',
     'electronics','mobile_shop','clothing','shoes','cosmetics','hardware',
-    'bookshop','school','academy','salon','laundry','services'
+    'bookshop','school','academy','salon','laundry','services',
+    'perfume','quick_sale','hotel','gym','clinic','laboratory',
+    'distributor','auto_moto','small_business'
   ];
 $$;
 

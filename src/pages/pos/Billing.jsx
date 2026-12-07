@@ -4,9 +4,10 @@
 // GST own line, editable + restorable. Offline: queue + banner count.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t, formatMoney, formatTime } from '../../lib/i18n/index.js'
-import { listProducts, listCategories, listOrders, listCustomers, placeOrder, voidOrder, recordPayment, getPinSession, isDemo } from '../../lib/data.js'
+import { listProducts, listCategories, listOrders, listCustomers, listDeals, placeOrder, voidOrder, recordPayment, getPinSession, isDemo } from '../../lib/data.js'
 import { demoStore } from '../../lib/demo.js'
 import { rpc } from '../../lib/rpc.js'
+import { bestDeal, calcTotals } from '../../lib/deals.js'
 import { enqueueOrder, isOnline } from '../../lib/offline.js'
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../theme/tokens.js'
 import { Button } from '../../components/Button.jsx'
@@ -25,6 +26,7 @@ export default function Billing({ business, tableId }) {
   const [categories, setCategories] = useState([])
   const [orders, setOrders] = useState([])
   const [customers, setCustomers] = useState([])
+  const [deals, setDeals] = useState([])
   const [search, setSearch] = useState('')
   const [cat, setCat] = useState('All')
   const [cart, setCart] = useState([])
@@ -54,9 +56,13 @@ export default function Billing({ business, tableId }) {
   const [doneOrder, setDoneOrder] = useState(null)
   const [voidTarget, setVoidTarget] = useState(null)
   const [modifier, setModifier] = useState(null)
-  // GST comes from the business branding (Settings → GST rate). The server
-  // charges ITS total from branding.tax_rate + its own best deal — the till
-  // never invents its own discount or tax rate, so the estimate stays honest.
+  // GST comes from the business branding (Settings → GST rate). The till
+  // previews the server's own best deal (lib/deals.js mirrors fn_best_deal)
+  // and charges the discounted total — the till never invents its own
+  // discount or tax rate, and the charged total equals the receipt total.
+  // (Before: the till charged subtotal + GST with no deal while the server
+  // receipt showed the discounted total — INV-1044: till Rs 126, receipt
+  // Rs 113, Rs 13 overpaid.)
   const gstRate = business?.branding?.tax_rate ?? 0.05
   const pinSession = getPinSession()
   const readOnly = !!pinSession
@@ -68,6 +74,7 @@ export default function Billing({ business, tableId }) {
     listCategories(business.id).then((c) => { if (alive) setCategories(c) }).catch(() => {})
     listOrders(business.id, 30).then((o) => { if (alive) setOrders(o) }).catch(() => {})
     listCustomers(business.id).then((c) => { if (alive) setCustomers(c) }).catch(() => {})
+    listDeals(business.id).then((d) => { if (alive) setDeals(d) }).catch(() => {})
     return () => { alive = false }
   }, [business])
 
@@ -78,8 +85,14 @@ export default function Billing({ business, tableId }) {
   }, [products, categories, search, cat])
 
   const subtotal = cart.reduce((a, l) => a + l.price * l.qty, 0)
-  const tax = Math.round(subtotal * gstRate)
-  const total = subtotal + tax
+  // Deal preview: same best deal the server would apply (fn_best_deal),
+  // priced from base product prices like the server. GST is charged on the
+  // discounted subtotal; `total` is the whole-rupee amount actually charged
+  // — the same figure formatMoney shows on the receipt.
+  const priceById = (id) => (products || []).find((p) => p.id === id)?.price ?? cart.find((l) => l.product_id === id)?.price ?? 0
+  const deal = useMemo(() => bestDeal(deals, cart, priceById), [deals, cart, products])
+  const discount = deal.discount
+  const { tax, charge: total } = useMemo(() => calcTotals(subtotal, discount, gstRate), [subtotal, discount, gstRate])
   // Split-payment derived figures. "Cash received" only covers the cash
   // lines — card / wallet lines are exact, so change comes from cash only.
   const splitTotal = payLines.reduce((a, l) => a + (Number(l.amount) || 0), 0)
@@ -185,7 +198,7 @@ export default function Billing({ business, tableId }) {
           p_pay_full: false, p_delivery_boy: rider || null,
           p_delivery_address: type === 'delivery' && address.trim() ? address.trim() : null,
         })
-        setSentKot({ orderNo: res.order_no, firedAt, id: null, orderId: res.order_id })
+        setSentKot({ orderNo: res.order_no, firedAt, id: null, orderId: res.order_id, serverTotals: { subtotal: res.subtotal, discount: res.discount, tax: res.tax, total: res.total } })
         setSentCartKey(cartKey)
         listOrders(business.id, 30).then(setOrders).catch(() => {})
         // The server only fires a kot_tickets row when b.mode is
@@ -215,13 +228,14 @@ export default function Billing({ business, tableId }) {
         items: cart.map((l) => ({ product_id: l.product_id, qty: l.qty, size: l.size || 'Regular', price: l.price })),
         type, tableId: table || null, waiter, rider, customerId: customerId || null,
         address: type === 'delivery' ? address.trim() : '',
+        gstRate,
         method: payments.length > 1 ? 'split' : firstMethod, payments,
       }
       let order
       if (!isOnline()) {
         // Offline: queue locally, show as queued sale; sync on reconnect.
         enqueueOrder({ ...payload, estimateTotal: total })
-        order = { order_no: 'QUEUED', total, subtotal, discount: 0, tax, status: 'open', created_at: new Date().toISOString(), items: receiptItems(), payment_method: payload.method, payments }
+        order = { order_no: 'QUEUED', total, subtotal, discount, tax, status: 'open', created_at: new Date().toISOString(), items: receiptItems(), payment_method: payload.method, payments }
         pushToast('Offline — order queued, will sync when online.')
       } else if (!isDemo() && sentKot?.orderId && cartKey === sentCartKey) {
         // Kitchen order already exists (open) — pay it line by line instead
@@ -230,7 +244,11 @@ export default function Billing({ business, tableId }) {
         for (const p of payments) {
           await recordPayment(business.id, sentKot.orderId, p.amount, p.method, customerId || null)
         }
-        order = { id: sentKot.orderId, order_no: sentKot.orderNo, total, subtotal, discount: 0, tax, status: 'paid', created_at: new Date().toISOString(), items: receiptItems(), payment_method: payload.method, payments }
+        // Receipt shows the SERVER totals from when the open order was
+        // placed (place_order already applied its best deal) — never the
+        // till's preview figures, and never discount 0.
+        const st = sentKot.serverTotals || {}
+        order = { id: sentKot.orderId, order_no: sentKot.orderNo, total: st.total ?? total, subtotal: st.subtotal ?? subtotal, discount: st.discount ?? 0, tax: st.tax ?? tax, status: 'paid', created_at: new Date().toISOString(), items: receiptItems(), payment_method: payload.method, payments }
       } else if (isDemo()) {
         order = await placeOrder(business.id, payload)
         order = { ...order, items: receiptItems(), payment_method: payload.method, payments }
@@ -413,6 +431,7 @@ export default function Billing({ business, tableId }) {
           <div className="border-t border-line p-4">
             <div className="space-y-1 text-[14px]">
               <div className="flex justify-between"><span className="text-ink2">{t('common.subtotal')}</span><span className="tabular"><CountUp value={subtotal} money /></span></div>
+              {discount > 0 && <div className="flex justify-between"><span className="text-ink2">{t('common.discount')}{deal.dealName ? ` — ${deal.dealName}` : ''}</span><span className="tabular">−<CountUp value={discount} money /></span></div>}
               <div className="flex justify-between"><span className="text-ink2">{t('common.tax')} ({Math.round(gstRate * 100)}%)</span><span className="tabular"><CountUp value={tax} money /></span></div>
               <div className="flex justify-between pt-1 text-[20px] font-bold"><span>{t('common.total')}</span><span className="tabular"><CountUp value={total} money /></span></div>
               <p className="text-[11px] text-ink3">{t('billing.estimateNote')}</p>

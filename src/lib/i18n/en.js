@@ -318,7 +318,7 @@ export const en = {
     returnOrder: 'Return', recentOrders: 'Recent orders', settleBalance: 'Settle balance',
     voidOrder: 'Void order', voidConfirm: 'Void this order? Stock will be restored and the table freed.',
     receipt: 'Receipt', newOrderBtn: 'New order', outOfStock: 'Out of stock', onlyLeft: 'Only {n} left',
-    estimateNote: 'Estimate — the server total is final', insufficientStock: 'Not enough stock for this item.',
+    estimateNote: 'Deal discount included — the total matches the receipt', insufficientStock: 'Not enough stock for this item.',
     accessDenied: 'Access blocked for this business.', timeoutRetry: 'Timed out — check the Orders list before retrying.',
     pinBlocked: 'PIN login cannot bill. Log in with email to sell.',
     pinReadOnly: 'PIN login — read-only view. Log in with email to sell.',
