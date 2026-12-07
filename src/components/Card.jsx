@@ -18,7 +18,7 @@ export function StatCard({ label, icon, value, delta, deltaTone, note, sparkline
       <div className="rounded-2xl border border-line bg-hero p-5">
         <div className="flex items-center justify-between">
           <span className="text-[13px] font-medium text-ink2">{label}</span>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-lime/15 text-lime">{icon}</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-lime/15 text-lime">{icon}</span>
         </div>
         <div className="display tabular mt-2 text-[clamp(20px,2.3vw,34px)] leading-none font-bold whitespace-nowrap text-lime">
           <CountUp value={value} money={money} />
@@ -39,7 +39,7 @@ export function StatCard({ label, icon, value, delta, deltaTone, note, sparkline
     <Card className="rounded-2xl">
       <div className="flex items-center justify-between">
         <span className="text-[13px] font-medium text-ink2">{label}</span>
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-ink2">{icon}</span>
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-elevated text-ink2">{icon}</span>
       </div>
       <div className="tabular mt-2 text-4xl leading-none font-bold text-ink">
         <CountUp value={value} money={money} />

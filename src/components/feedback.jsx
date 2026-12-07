@@ -10,7 +10,7 @@ import { EmptyArt } from './vectors.jsx'
 export function EmptyState({ icon, title, body, ctaLabel, onCta, art }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card px-6 py-12 text-center">
-      {art ? <EmptyArt kind={art} /> : <div className="flex h-14 w-14 items-center justify-center rounded-full bg-elevated text-ink2">{icon}</div>}
+      {art ? <div className="art-pop"><EmptyArt kind={art} /></div> : <div className="flex h-14 w-14 items-center justify-center rounded-full bg-elevated text-ink2">{icon}</div>}
       <h3 className="mt-4 text-base font-semibold text-ink">{title}</h3>
       {body && <p className="mt-1 max-w-sm text-[14px] text-ink2">{body}</p>}
       {ctaLabel && <Button className="mt-5" onClick={onCta}>{ctaLabel}</Button>}

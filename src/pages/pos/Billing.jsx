@@ -14,7 +14,8 @@ import { Icon, foodIconFor, foodTintFor } from '../../components/icons.jsx'
 import { Modal, ConfirmModal, Field, TextInput, Select } from '../../components/Modal.jsx'
 import { Receipt } from '../../components/Receipt.jsx'
 import { StatusPill, orderStatusTone } from '../../components/Table.jsx'
-import { pushToast, CountUp } from '../../components/feedback.jsx'
+import { pushToast, CountUp, EmptyState } from '../../components/feedback.jsx'
+import { EmptyArt } from '../../components/vectors.jsx'
 import { Skeleton } from '../../components/feedback.jsx'
 
 const CATEGORY_COLORS = ['#22C55E', '#60A5FA', '#F59E0B', '#C6F135', '#EF4444']
@@ -282,6 +283,14 @@ export default function Billing({ business, tableId }) {
   if (doneOrder) {
     return (
       <div className="mx-auto max-w-md py-6">
+        {doneOrder.status === 'paid' && (
+          <div className="art-pop mb-4 flex items-center justify-center gap-3 rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3">
+            <svg viewBox="0 0 24 24" className="check-draw h-6 w-6 shrink-0" aria-hidden="true">
+              <path d="M4 12.5 L9.5 18 L20 6.5" fill="none" stroke="#22c55e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="text-[15px] font-bold text-ok">{t('orders.paymentReceived')}</span>
+          </div>
+        )}
         <Receipt order={doneOrder} business={business}
           onNewOrder={() => setDoneOrder(null)}
           onVoid={() => setVoidTarget(doneOrder)}
@@ -321,9 +330,9 @@ export default function Billing({ business, tableId }) {
           </div>
           {!products && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-20 w-full" />)}</div>}
           {products && visible.length === 0 && (
-            <p className="mt-8 text-center text-ink2">{t('common.noData')}</p>
+            <div className="mt-4"><EmptyState art="stock" title={t('inventory.noProducts')} body={t('inventory.noProductsSub')} /></div>
           )}
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="stagger mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
             {visible.slice(0, 24).map((p) => {
               const out = p.track_stock !== false && (p.stock ?? 0) <= 0
               const lowLeft = p.track_stock !== false && (p.stock ?? 0) >= 1 && (p.stock ?? 0) <= 5
@@ -375,14 +384,14 @@ export default function Billing({ business, tableId }) {
           <div className="min-h-[180px] flex-1 overflow-y-auto p-4">
             {cart.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center py-10 text-center text-ink2">
-                <Icon.cart size={36} />
+                <EmptyArt kind="orders" />
                 <p className="mt-3 text-[14px]">{t('billing.emptyTicket')}</p>
               </div>
             ) : cart.map((l) => {
               const prod = (products || []).find((p) => p.id === l.product_id)
               const F = foodIconFor(prod || { name: l.name })
               return (
-              <div key={lineKey(l)} className="mb-2 flex items-center gap-2">
+              <div key={lineKey(l)} className="line-in mb-2 flex items-center gap-2">
                 <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${foodTintFor(prod || { name: l.name })}`}><F size={17} /></span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px] font-medium">{l.name}</div>
@@ -429,7 +438,7 @@ export default function Billing({ business, tableId }) {
       {/* Recent orders */}
       <div className="mt-6">
         <h2 className="mb-2 text-lg font-semibold">{t('billing.recentOrders')}</h2>
-        <div className="space-y-2">
+        <div className="stagger space-y-2">
           {orders.slice(0, 8).map((o) => (
             <div key={o.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
               <span className="mono text-[13px] font-bold">#{o.order_no}</span>

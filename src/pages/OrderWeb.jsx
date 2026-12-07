@@ -94,7 +94,11 @@ export default function OrderWeb({ slug }) {
     return (
       <div className="light-scope min-h-screen bg-canvas px-4 py-8 text-ink">
         <div className="mx-auto w-full max-w-lg text-center">
-          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-ok/15 text-ok"><Icon.check size={32} /></span>
+          <span className="art-pop mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-ok/15 text-ok">
+            <svg viewBox="0 0 24 24" className="check-draw h-9 w-9" aria-hidden="true">
+              <path d="M4 12.5 L9.5 18 L20 6.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
           <h1 className="mt-4 text-2xl font-bold">{t('orderweb.confirmation')}</h1>
           <div className="display tabular mt-2 text-5xl font-bold text-lime">#{order.order_no}</div>
           <div className="mt-6 rounded-xl border border-line bg-card p-5 text-left">
@@ -147,7 +151,7 @@ export default function OrderWeb({ slug }) {
                 className={`h-9 shrink-0 cursor-pointer rounded-full px-4 text-[13px] font-semibold ${cat === c ? 'bg-lime text-limeink' : 'border border-line bg-card text-ink'}`}>{c}</button>
             ))}
           </div>
-          <div className="mt-4 space-y-2">
+          <div className="stagger mt-4 space-y-2">
             {visible.map((p) => {
               const soldOut = p.track_stock !== false && (p.stock ?? 0) <= 0
               const lowLeft = p.track_stock !== false && (p.stock ?? 0) >= 1 && (p.stock ?? 0) <= 5
@@ -216,7 +220,7 @@ export default function OrderWeb({ slug }) {
         </>}
       </div>
       {cartLines.length > 0 && step === 'menu' && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-rail px-4 py-3">
+        <div className="toast-in fixed inset-x-0 bottom-0 z-40 border-t border-line bg-rail px-4 py-3">
           <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
             <div>
               <div className="text-[12px] text-ink2">{t('orderweb.itemsSelected')} · {cartLines.reduce((a, l) => a + l.qty, 0)}</div>

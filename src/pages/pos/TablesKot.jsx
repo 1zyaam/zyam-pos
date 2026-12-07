@@ -174,7 +174,7 @@ export function Tables({ business }) {
       <ShiftCard orders={orders} />
       {!tables && <TableSkeleton />}
       {tables && tables.length === 0 && <EmptyState art="data" title={t('tables.noTables')} />}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="stagger grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {(tables || []).map((tb) => {
           const o = orderFor(tb)
           const status = o ? 'occupied' : (tb.status || 'free')
@@ -189,7 +189,10 @@ export function Tables({ business }) {
               className={`cursor-pointer rounded-2xl border p-4 text-left transition-all active:scale-[0.98] ${status === 'free' ? 'border-ok/40 bg-card' : status === 'reserved' ? 'border-line bg-card' : 'border-warn/40 bg-card'}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-lg font-bold"><Icon.table size={19} className="text-lime" />{tb.label}</span>
-                <StatusPill tone={tone}>{label}</StatusPill>
+                <span className="flex items-center gap-2">
+                  {o && <span className="live-dot-amber" aria-hidden="true" title={label} />}
+                  <StatusPill tone={tone}>{label}</StatusPill>
+                </span>
               </div>
               {o ? (
                 <div className="mt-2 text-[13px] text-ink2">
@@ -298,21 +301,21 @@ export function Kot({ business }) {
       <PageHeader title={t('kot.title')} description="Auto-refreshes every 15 seconds · Today only" action={<Button variant="secondary" size="s" icon={<Icon.refresh size={15} />} onClick={load}>{t('common.refresh')}</Button>} />
       {error && <p className="mb-3 text-bad">{error}</p>}
       {!tickets && <div className="grid gap-3 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-40 w-full" />)}</div>}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="stagger grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {KOT_COLUMNS.map((col) => {
           const list = (tickets || []).filter((k) => k.status === col)
           return (
             <div key={col} className="rounded-2xl border border-line bg-card p-3">
               <div className="flex items-center justify-between px-1 py-2">
                 <span className="flex items-center gap-2 font-semibold">
-                  <span className={`h-2 w-2 rounded-full ${col === 'new' ? 'bg-info' : col === 'preparing' ? 'bg-warn' : col === 'ready' ? 'bg-ok' : 'bg-ink3'}`} />
+                  <span className={`h-2 w-2 rounded-full ${col === 'new' ? 'bg-info pulse-dot text-info' : col === 'preparing' ? 'bg-warn' : col === 'ready' ? 'bg-ok' : 'bg-ink3'}`} />
                   {t(`kot.col${col[0].toUpperCase()}${col.slice(1)}`)}
                 </span>
                 <span className="tabular rounded-full bg-elevated px-2 py-0.5 text-[12px] font-bold">{list.length}</span>
               </div>
               <div className="space-y-2">
                 {list.map((k) => (
-                  <div key={k.id} className="rounded-xl border border-line bg-elevated p-3">
+                  <div key={k.id} className="line-in rounded-xl border border-line bg-elevated p-3">
                     <div className="flex items-center justify-between">
                       <span className="mono font-bold">#{k.order_no || k.order_id}</span>
                       <span className="tabular rounded-full bg-lime/15 px-2 py-0.5 text-[12px] font-bold text-lime">{t('kot.elapsedMin', { n: minsSince(k.fired_at) })}</span>

@@ -101,3 +101,40 @@ export function foodTintFor(p) {
   if (cat.includes('main')) return 'bg-catmain/15 text-catmain'
   return 'bg-lime/15 text-lime'
 }
+
+/** Per-mode icon for the landing chooser (and anywhere a mode needs a mark):
+ *  same single line-icon set, one icon per business type — never the
+ *  generic grid icon for every mode. */
+export function modeIconFor(key) {
+  switch (key) {
+    case 'restaurant': return Icon.bowl
+    case 'cafe': return Icon.cup
+    case 'fast_food': return Icon.fries
+    case 'retail': return Icon.cart
+    case 'pharmacy': return Icon.shield
+    case 'grocery': return Icon.box
+    case 'bakery': return Icon.bread
+    case 'electronics': return Icon.zap
+    case 'mobile_shop': return Icon.phone
+    case 'clothing': return Icon.tag
+    case 'shoes': return Icon.package
+    case 'cosmetics': return Icon.star
+    case 'hardware': return Icon.settings
+    case 'bookshop': return Icon.book
+    case 'school': return Icon.grad
+    case 'academy': return Icon.book
+    case 'salon': return Icon.user
+    case 'laundry': return Icon.refresh
+    case 'services': return Icon.globe
+    case 'perfume': return Icon.bottle
+    case 'quick_sale': return Icon.trending
+    case 'hotel': return Icon.home
+    case 'gym': return Icon.users
+    case 'clinic': return Icon.plus
+    case 'laboratory': return Icon.flask
+    case 'distributor': return Icon.truck
+    case 'auto_moto': return Icon.car
+    case 'small_business': return Icon.grid
+    default: return Icon.grid
+  }
+}

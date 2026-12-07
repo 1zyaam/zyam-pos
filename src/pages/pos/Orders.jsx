@@ -7,7 +7,7 @@ import { Table, StatusPill, orderStatusTone } from '../../components/Table.jsx'
 import { Button } from '../../components/Button.jsx'
 import { Modal, ConfirmModal, Field, TextInput, Select } from '../../components/Modal.jsx'
 import { Receipt, receiptPhone } from '../../components/Receipt.jsx'
-import { TableSkeleton, pushToast } from '../../components/feedback.jsx'
+import { TableSkeleton, pushToast, EmptyState } from '../../components/feedback.jsx'
 import { Icon } from '../../components/icons.jsx'
 import { PinBlocked, usePinBlocked, useList } from './shared.jsx'
 
@@ -64,7 +64,8 @@ export default function Orders({ business, initialTab }) {
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('orders.searchPh')} className="h-11 w-full pl-10" />
       </div>
       {!rows && <TableSkeleton />}
-      {rows && (
+      {rows && filtered.length === 0 && <EmptyState art="orders" title={t('common.noData')} />}
+      {rows && filtered.length > 0 && (
         <Table
           columns={[
             { key: 'order_no', label: '#', render: (r) => `#${r.order_no}` },
@@ -172,10 +173,10 @@ function OrderTimeline({ order, kot }) {
             return (
               <li key={s} className="relative flex gap-3 pb-4 last:pb-0">
                 {i < TIMELINE_STAGES.length - 1 && (
-                  <span className={`absolute top-6 left-[11px] h-[calc(100%-16px)] w-0.5 ${done || current ? 'bg-lime' : 'bg-line'}`} aria-hidden="true" />
+                  <span className={`absolute top-6 left-[11px] h-[calc(100%-16px)] w-0.5 ${done || current ? 'bg-lime grow-y' : 'bg-line'}`} aria-hidden="true" />
                 )}
                 <span className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${done ? 'bg-lime text-limeink' : current ? 'bg-lime/20 text-lime ring-2 ring-lime' : 'bg-card text-ink3 ring-1 ring-line'}`}>
-                  {done ? <Icon.check size={13} /> : <span className="h-2 w-2 rounded-full bg-current" />}
+                  {done ? <Icon.check size={13} /> : <span className={`h-2 w-2 rounded-full bg-current ${current ? 'pulse-dot' : ''}`} />}
                 </span>
                 <span className="min-w-0 pt-0.5">
                   <span className={`block text-[14px] font-medium ${current ? 'text-ink' : done ? 'text-ink' : 'text-ink2'}`}>{t(`orders.stage${s[0].toUpperCase()}${s.slice(1)}`)}</span>

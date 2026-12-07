@@ -331,13 +331,13 @@ function AdminDashboard({ clients, totalClients, trialCount, activeCount, frozen
       <p className="mt-1 text-ink2">Platform overview — {onlineNow} client{onlineNow === 1 ? '' : 's'} online now.</p>
       {!clients && <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <StatSkeleton key={i} />)}</div>}
       {clients && <>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label={t('admin.totalClients')} icon={<Icon.users size={18} />} value={totalClients} />
-          <StatCard label={t('admin.trial')} icon={<Icon.clock size={18} />} value={trialCount} />
-          <StatCard label={t('admin.active')} icon={<Icon.check size={18} />} value={activeCount} />
-          <StatCard label={t('admin.frozen')} icon={<Icon.lock size={18} />} value={frozenCount} />
+        <div className="stagger mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label={t('admin.totalClients')} icon={<Icon.users size={20} />} value={totalClients} />
+          <StatCard label={t('admin.trial')} icon={<Icon.clock size={20} />} value={trialCount} />
+          <StatCard label={t('admin.active')} icon={<Icon.check size={20} />} value={activeCount} />
+          <StatCard label={t('admin.frozen')} icon={<Icon.lock size={20} />} value={frozenCount} />
         </div>
-        <div className="mt-4 grid gap-3 lg:grid-cols-3">
+        <div className="stagger mt-4 grid gap-3 lg:grid-cols-3">
           <div className="rounded-2xl border border-line bg-card p-5 lg:col-span-2">
             <h3 className="text-[20px] font-semibold">{t('admin.revenue')} — {formatMoney(totalRevenue)}</h3>
             <BarChart data={(clients || []).map((c) => ({ label: c.name.split(' ')[0], value: c.revenue || 0 }))} />
@@ -349,7 +349,7 @@ function AdminDashboard({ clients, totalClients, trialCount, activeCount, frozen
             </div>
           </div>
         </div>
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <div className="stagger mt-4 grid gap-3 lg:grid-cols-2">
           <div className="rounded-2xl border border-line bg-card p-5">
             <h3 className="text-[20px] font-semibold">{t('admin.topBusinesses')}</h3>
             {top.map((c, i) => (

@@ -4,8 +4,9 @@
 import { useMemo, useState } from 'react'
 import { t } from '../lib/i18n/index.js'
 import { MODE_KEYS, WHATSAPP_LINK, WHATSAPP_NUMBER } from '../lib/modes.js'
-import { Icon } from '../components/icons.jsx'
+import { Icon, modeIconFor } from '../components/icons.jsx'
 import { HudRings, LogoMark } from '../components/chrome.jsx'
+import { HeroArt } from '../components/vectors.jsx'
 import { Button } from '../components/Button.jsx'
 import { startFixedDemo } from '../lib/demo.js'
 
@@ -34,6 +35,11 @@ export default function Landing() {
           <HudRings className="hud-ring h-[420px] w-[420px]" />
         </div>
         <div className="glow-pulse pointer-events-none absolute top-10 right-24 h-40 w-40 rounded-full bg-lime/20 blur-3xl" />
+        {/* Hero illustration (desktop only): receipt + coin + chart chips,
+            floating — the hero's right side is otherwise empty space. */}
+        <div className="pointer-events-none absolute top-20 right-10 hidden lg:block" aria-hidden="true">
+          <HeroArt className="float-y h-[180px] w-[300px] opacity-90" />
+        </div>
         <div className="relative mx-auto max-w-[1200px] px-4 py-16 sm:py-24">
           <div className="max-w-2xl">
             <span className="inline-flex items-center gap-2 rounded-full border border-lime/40 bg-lime/10 px-3 py-1 text-[12px] font-semibold text-limetext">
@@ -50,7 +56,7 @@ export default function Landing() {
                 <Icon.whatsapp size={20} /> {t('landing.whatsapp')}
               </a>
             </div>
-            <div className="mt-8 grid max-w-lg grid-cols-3 gap-3 text-center">
+            <div className="stagger mt-8 grid max-w-lg grid-cols-3 gap-3 text-center">
               <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">Rs 1,500</div><div className="text-[12px] text-ink2">{t('landing.perMonth')}</div></div>
               <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">7 {t('common.today') === 'Today' ? 'days' : 'دن'}</div><div className="text-[12px] text-ink2">{t('landing.trialDays')}</div></div>
               <div className="rounded-xl border border-line bg-card p-3"><div className="display text-xl font-bold text-lime">{MODE_KEYS.length}</div><div className="text-[12px] text-ink2">business types</div></div>
@@ -73,7 +79,7 @@ export default function Landing() {
             <button key={k} type="button" onClick={() => { window.location.hash = `#/signup?mode=${k}` }}
               className="pressable group cursor-pointer rounded-xl border border-line bg-card p-4 text-left hover:border-lime/60">
               <div className="flex items-center gap-2">
-                <span className="group-icon flex h-9 w-9 items-center justify-center rounded-full bg-lime/15 text-lime"><Icon.grid size={18} /></span>
+                <span className="group-icon flex h-11 w-11 items-center justify-center rounded-full bg-lime/15 text-lime">{(() => { const M = modeIconFor(k); return <M size={22} /> })()}</span>
                 <span className="font-semibold">{t(`modes.${k}`)}</span>
               </div>
               <p className="mt-2 text-[13px] text-ink2">{t(`modeTagline.${k}`)}</p>
@@ -108,15 +114,16 @@ export default function Landing() {
       {/* Features by job */}
       <section className="mx-auto max-w-[1200px] px-4 py-10">
         <h2 className="text-2xl font-semibold">{t('landing.features')}</h2>
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="stagger mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { title: t('landing.sellIt'), body: t('landing.sellItB') },
-            { title: t('landing.stockIt'), body: t('landing.stockItB') },
-            { title: t('landing.knowThem'), body: t('landing.knowThemB') },
-            { title: t('landing.proveIt'), body: t('landing.proveItB') },
+            { title: t('landing.sellIt'), body: t('landing.sellItB'), icon: <Icon.cart size={22} /> },
+            { title: t('landing.stockIt'), body: t('landing.stockItB'), icon: <Icon.box size={22} /> },
+            { title: t('landing.knowThem'), body: t('landing.knowThemB'), icon: <Icon.users size={22} /> },
+            { title: t('landing.proveIt'), body: t('landing.proveItB'), icon: <Icon.chart size={22} /> },
           ].map((f) => (
-            <div key={f.title} className="rounded-xl border border-line bg-card p-5">
-              <h3 className="font-semibold">{f.title}</h3>
+            <div key={f.title} className="pressable group rounded-xl border border-line bg-card p-5">
+              <span className="group-icon flex h-11 w-11 items-center justify-center rounded-full bg-lime/15 text-lime">{f.icon}</span>
+              <h3 className="mt-4 font-semibold">{f.title}</h3>
               <p className="mt-1 text-[14px] text-ink2">{f.body}</p>
             </div>
           ))}
@@ -148,7 +155,7 @@ export default function Landing() {
               <Button className="mt-4" size="l" onClick={() => { window.location.hash = '#/signup' }}>{t('landing.freeTrialCta')}</Button>
             </div>
           </div>
-          <div className="mt-6 flex flex-wrap gap-2">
+          <div className="stagger mt-6 flex flex-wrap gap-2">
             {['Staff accounts', 'Free website', 'Unlimited products', 'Mobile access', 'Tax management', 'Theft control', 'Custom receipt', 'Kitchen display', 'Offline billing'].map((f) => (
               <span key={f} className="rounded-full bg-elevated px-3 py-1.5 text-[13px] text-ink">{f}</span>
             ))}

@@ -111,7 +111,7 @@ export default function Dashboard({ business, businesses, loading }) {
       {['restaurant', 'cafe', 'fast_food'].includes(business?.mode ?? 'restaurant') && data?.flow && (
         <div className="mb-4">
           <h3 className="mb-2 text-[20px] font-semibold">{t('dashboard.flowTitle')}</h3>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="stagger grid grid-cols-2 gap-2 lg:grid-cols-4">
             {[
               { id: 'counter', icon: Icon.receipt, count: data.flow.counter, href: '#/pos/billing' },
               { id: 'kitchen', icon: Icon.kitchen, count: data.flow.kitchen, href: '#/pos/kot' },
@@ -135,20 +135,20 @@ export default function Dashboard({ business, businesses, loading }) {
 
       {/* Daily Pulse — 4 KPI cards, hero lime first */}
       <div className="stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard hero label={t('dashboard.todaySales')} icon={<Icon.wallet size={18} />}
+        <StatCard hero label={t('dashboard.todaySales')} icon={<Icon.wallet size={20} />}
           value={data ? data.todaySales : 0} money delta={salesDelta} note={t('dashboard.vsYesterday')}
           sparkline={<Sparkline data={sales7.map((d) => d.sales)} />} />
-        <StatCard label={t('dashboard.ordersToday')} icon={<Icon.receipt size={18} />}
+        <StatCard label={t('dashboard.ordersToday')} icon={<Icon.receipt size={20} />}
           value={data ? data.ordersToday : 0} delta={ordersDelta} note={`${t('dashboard.avgBill')}: ${data ? formatMoney(data.avgBill) : '…'}`}
           sparkline={<Sparkline data={sales7.map((d) => d.count)} />} />
-        <StatCard label={t('dashboard.openOrders')} icon={<Icon.clock size={18} />}
+        <StatCard label={t('dashboard.openOrders')} icon={<Icon.clock size={20} />}
           value={data ? data.openOrders : 0} note={openOrders === 0 ? t('dashboard.noOpenOrders') : ''} />
-        <StatCard label={t('dashboard.lowStock')} icon={<Icon.alert size={18} />}
+        <StatCard label={t('dashboard.lowStock')} icon={<Icon.alert size={20} />}
           value={data ? (lowItems?.length || 0) : 0}
           note={data ? (lowItems?.length ? lowItems.slice(0, 5).map((p) => p.name).join(', ') : t('dashboard.noLowStock')) : '…'} />
         {/* COA-MANUAL: today's manual expenses — icon card, links to Expenses. */}
         <a href="#/pos/expenses" className="pressable block rounded-2xl hover:-translate-y-0.5" aria-label={t('expenses.title')}>
-          <StatCard label={t('expenses.todayTotal')} icon={<Icon.wallet size={18} />}
+          <StatCard label={t('expenses.todayTotal')} icon={<Icon.wallet size={20} />}
             value={expensesToday ?? 0} money note={t('expenses.viewExpenses')} />
         </a>
       </div>
@@ -218,7 +218,7 @@ export default function Dashboard({ business, businesses, loading }) {
               {(data?.topDishes || []).length === 0 ? (
                 <p className="mt-2 text-[13px] text-ink2">{t('dashboard.noSalesToday')}</p>
               ) : (
-                <ol className="mt-2 space-y-2">
+                <ol className="stagger mt-2 space-y-2">
                   {data.topDishes.map((d, i) => (
                     <li key={d.name} className="flex items-center gap-3 text-[14px]">
                       <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-lime/15 text-[12px] font-bold text-lime">{i + 1}</span>
@@ -232,7 +232,7 @@ export default function Dashboard({ business, businesses, loading }) {
             </div>
           )}
           <h3 className="mb-2 text-[20px] font-semibold">{t('dashboard.exceptions')}</h3>
-          <div className="space-y-2">
+          <div className="stagger space-y-2">
             {(lowItems || []).slice(0, 5).map((p) => (
               <a key={p.id} href="#/pos/inventory" className="pressable group flex items-center gap-3 rounded-xl border border-line bg-card p-3 hover:border-warn/60">
                 <span className="group-icon flex h-8 w-8 items-center justify-center rounded-full bg-warn/15 text-warn"><Icon.alert size={16} /></span>

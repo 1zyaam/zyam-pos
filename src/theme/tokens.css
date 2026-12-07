@@ -237,6 +237,20 @@ button:active:not(:disabled) { scale: 0.98; }
 .ripple-ink { position: absolute; border-radius: 9999px; background: currentColor; opacity: 0.22; transform: scale(0); animation: ripple 200ms ease-out forwards; pointer-events: none; z-index: 0; }
 /* Self-drawing success check (toasts). */
 .check-draw path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: check-draw 200ms ease-out 80ms forwards; }
+/* STAGE C — motion pass. One-shot entrances stay 150–250ms (same rule as
+   .page-enter / .stagger). .art-pop: illustration entrance (empty states,
+   auth art, success banners). .line-in: list/cart/ticket rows mount in.
+   .grow-y: vertical fill (order-timeline connector). .pulse-dot: ping ring
+   in currentColor (KOT 'new' dot, timeline current stage). */
+@keyframes grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.art-pop { animation: modal-pop 200ms cubic-bezier(.22, 1, .36, 1) both; }
+.line-in { animation: rise 200ms cubic-bezier(.22, 1, .36, 1) both; }
+.grow-y { transform-origin: top; animation: grow-y 200ms cubic-bezier(.22, 1, .36, 1) both; }
+.pulse-dot { position: relative; }
+.pulse-dot::after { content: ""; position: absolute; inset: 0; border-radius: 9999px; background: currentColor; animation: live-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+/* Amber LIVE dot (occupied tables): same ping as .live-dot, warn colour. */
+.live-dot-amber { position: relative; display: inline-block; width: 8px; height: 8px; border-radius: 9999px; background: var(--warn); flex-shrink: 0; }
+.live-dot-amber::after { content: ""; position: absolute; inset: 0; border-radius: 9999px; background: var(--warn); animation: live-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

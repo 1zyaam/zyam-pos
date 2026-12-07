@@ -379,7 +379,7 @@ export const en = {
     defaultRate: '5% default — set your rate in Admin Settings',
     setRate: 'Set in Admin Settings',
     byRateTitle: 'GST by rate', byRateSub: 'All sales use the single business GST rate.',
-    note: 'Orders do not store a separate GST line, so GST is worked out from order totals at the {rate}% rate from Admin Settings. A rate of 0% in settings means "not set", so the 5% default applies. Exempt sales are Rs 0 because no product or order is marked exempt.',
+    note: 'GST collected is the exact sum of the tax line stored on each paid bill in this range — never estimated. The rate shown comes from Admin Settings (5% default when never set; 0% means tax off). Exempt sales are Rs 0 because no product or order is marked exempt.',
     changeRate: 'Change rate',
     byMethodTitle: 'GST by payment method', byMethodSub: 'How the GST in this period was paid.',
     byDayTitle: 'GST by day', byDaySub: 'GST collected on each day in the range.',

@@ -54,6 +54,11 @@ export function Reports({ business }) {
     URL.revokeObjectURL(a.href)
   }
   if (pinBlocked) return <PinBlocked message={t('reports.pinBlocked')} />
+  // GST collected: exact sum of the tax line stored on each paid bill
+  // (place_order stores tax = round((subtotal − discount) × rate, 2) on the
+  // orders row, demo and real alike). Taxable sales are net of that tax:
+  // order totals include the tax, so total − tax = pre-tax sales.
+  const gstCollected = data ? data.paid.reduce((a, o) => a + (o.tax || 0), 0) : 0
   const daily = useMemo(() => {
     if (!data) return []
     const map = {}
@@ -112,12 +117,12 @@ export function Reports({ business }) {
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <div className="text-[13px] text-ink2">{t('gstReport.collected')}</div>
-              <div className="tabular text-xl font-bold"><CountUp value={data.paid.reduce((a, o) => a + (o.tax || 0), 0)} money /></div>
+              <div className="tabular text-xl font-bold"><CountUp value={gstCollected} money /></div>
               <div className="text-[12px] text-ink2">{t('gstReport.rateSub', { rate: Math.round((business?.branding?.tax_rate ?? 0.05) * 100) })}</div>
             </div>
             <div>
               <div className="text-[13px] text-ink2">{t('gstReport.taxable')}</div>
-              <div className="tabular text-xl font-bold"><CountUp value={data.total} money /></div>
+              <div className="tabular text-xl font-bold"><CountUp value={data.total - gstCollected} money /></div>
               <div className="text-[12px] text-ink2">{t('phx.adminReports.billsCount', { n: data.paid.length })}</div>
             </div>
             <div>

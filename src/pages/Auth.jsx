@@ -14,7 +14,7 @@ import { AuthArt } from '../components/vectors.jsx'
 function AuthShell({ title, sub, children }) {
   return (
     <div className="mx-auto flex min-h-[80vh] w-full max-w-md flex-col justify-center px-4 py-10">
-      <div className="mb-2 flex justify-center"><AuthArt className="h-[168px] w-[224px]" /></div>
+      <div className="mb-2 flex justify-center"><AuthArt className="art-pop h-[168px] w-[224px]" /></div>
       <div className="mb-6 flex items-center gap-3">
         <LogoMark size={44} />
         <div>
